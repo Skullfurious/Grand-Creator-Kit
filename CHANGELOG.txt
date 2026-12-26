@@ -1,0 +1,9 @@
+Grand Creator Kit changelog
+
+0.1.0
+- First version. Makes, edits, renames, imports and exports themes for Grand Compass HUD, Grand Navigator, Grand Notifier, Grand Optimizer and Grand Radar.
+- Copies the themes you saved in Grand Compass HUD. Theme codes from Grand Compass HUD can be imported.
+- Shows changes on the addons while you edit.
+- One button puts a theme on every Grand addon, and Match All Grand Addons keeps them on the same one.
+- The preview shows the compass bar with its experience color, the XP window, an alert and the radar.
+- In English, German, Spanish, French, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese.

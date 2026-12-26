@@ -1,0 +1,14 @@
+package-as: GrandCreatorKit
+
+manual-changelog:
+  filename: RELEASE_NOTES.md
+  markup-type: markdown
+
+ignore:
+  - full-deploy.ps1
+  - full-deploy.cmd
+  - README.md
+  - CLAUDE.md
+  - CURSEFORGE.md
+  - NOTICE.md
+  - RELEASE_NOTES.md
