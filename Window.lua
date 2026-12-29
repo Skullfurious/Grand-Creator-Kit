@@ -330,7 +330,7 @@ local PAGES = {
   { LocKey("General"), GeneralPage },
   { LocKey("Compass Layout"), CompassPage, needs = 1 },
   { LocKey("Compass Colors"), CompassColorPage, needs = 1 },
-  { LocKey("Radar Colors"), RadarPage, needs = 5 },
+  { LocKey("Radar Colors"), RadarPage, needs = 4 },
 }
 
 local function BuildSettings(f)

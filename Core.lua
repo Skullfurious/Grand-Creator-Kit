@@ -32,8 +32,6 @@ function ns.EachClient(fn)
   end
 end
 
-function ns.Say(text) DEFAULT_CHAT_FRAME:AddMessage("|cffd9bf4d" .. ns.NAME .. ":|r " .. text) end
-
 -- Copies the themes saved in Grand Compass HUD, from before themes were made here. Each is copied once, so one
 -- deleted here stays deleted. The compass keeps its own copies untouched. Returns nothing.
 local copied = false

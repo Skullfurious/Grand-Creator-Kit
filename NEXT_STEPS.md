@@ -2,8 +2,7 @@
 
 Ordered. The item being worked on is under "Next" in `AGENTS.md`; when it is done, move the first one here up.
 
-1. Run `..\publish.ps1 -SetCurseToken` to set the `CF_API_TOKEN` secret on GitHub.
-2. Release this addon before, or together with, the next version of the other five: their pickers point to it for making themes.
+None right now.
 
 ## To test in game (maintainer)
 
