@@ -1,14 +1,14 @@
 ## Interface: 16001
 ## Title: Grand Creator Kit
-## Notes: Make, edit and share themes for all Grand addons: Compass HUD, Navigator, Notifier, Optimizer and Radar. /gcreator opens it.
-## Notes-deDE: Designs für alle Grand-Addons erstellen, bearbeiten und teilen: Compass HUD, Navigator, Notifier, Optimizer und Radar. /gcreator öffnet es.
-## Notes-esES: Crea, edita y comparte temas para todos los addons Grand: Compass HUD, Navigator, Notifier, Optimizer y Radar. /gcreator lo abre.
-## Notes-frFR: Créez, modifiez et partagez des thèmes pour tous les addons Grand : Compass HUD, Navigator, Notifier, Optimizer et Radar. /gcreator l'ouvre.
-## Notes-koKR: 모든 Grand 애드온(Compass HUD, Navigator, Notifier, Optimizer, Radar)의 테마를 만들고 편집하고 공유합니다. /gcreator로 엽니다.
-## Notes-ptBR: Crie, edite e compartilhe temas para todos os addons Grand: Compass HUD, Navigator, Notifier, Optimizer e Radar. /gcreator abre a janela.
-## Notes-ruRU: Создание, правка и обмен темами для всех аддонов Grand: Compass HUD, Navigator, Notifier, Optimizer и Radar. /gcreator открывает окно.
-## Notes-zhCN: 为所有 Grand 插件（Compass HUD、Navigator、Notifier、Optimizer、Radar）制作、编辑和分享主题。/gcreator 打开窗口。
-## Notes-zhTW: 為所有 Grand 插件（Compass HUD、Navigator、Notifier、Optimizer、Radar）製作、編輯和分享主題。/gcreator 開啟視窗。
+## Notes: Make, edit and share themes for all Grand addons: Compass HUD, Navigator, Notifier and Radar. /gcreator opens it.
+## Notes-deDE: Designs für alle Grand-Addons erstellen, bearbeiten und teilen: Compass HUD, Navigator, Notifier und Radar. /gcreator öffnet es.
+## Notes-esES: Crea, edita y comparte temas para todos los addons Grand: Compass HUD, Navigator, Notifier y Radar. /gcreator lo abre.
+## Notes-frFR: Créez, modifiez et partagez des thèmes pour tous les addons Grand : Compass HUD, Navigator, Notifier et Radar. /gcreator l'ouvre.
+## Notes-koKR: 모든 Grand 애드온(Compass HUD, Navigator, Notifier, Radar)의 테마를 만들고 편집하고 공유합니다. /gcreator로 엽니다.
+## Notes-ptBR: Crie, edite e compartilhe temas para todos os addons Grand: Compass HUD, Navigator, Notifier e Radar. /gcreator abre a janela.
+## Notes-ruRU: Создание, правка и обмен темами для всех аддонов Grand: Compass HUD, Navigator, Notifier и Radar. /gcreator открывает окно.
+## Notes-zhCN: 为所有 Grand 插件（Compass HUD、Navigator、Notifier、Radar）制作、编辑和分享主题。/gcreator 打开窗口。
+## Notes-zhTW: 為所有 Grand 插件（Compass HUD、Navigator、Notifier、Radar）製作、編輯和分享主題。/gcreator 開啟視窗。
 ## Author: skullfurious
 ## X-License: GPL-3.0-or-later
 ## Version: 0.1.0

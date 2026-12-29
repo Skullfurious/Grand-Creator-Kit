@@ -147,8 +147,8 @@ end
 local function GeneralPage(page)
   W.Header(page, "Colors", 0, 0, MW)
   local y = -30
-  General(page, y, "Background", "bg", false, "The plate behind everything: the compass bar, alerts, the search box, the Optimizer window and the radar's backdrop.")
-  General(page, y - 24, "Accent", "accent", false, "The main color: titles, thin lines, the E, S and W letters, the radar's walls and the Optimizer's graphs.")
+  General(page, y, "Background", "bg", false, "The plate behind everything: the compass bar, alerts, the search box and the radar's backdrop.")
+  General(page, y - 24, "Accent", "accent", false, "The main color: titles, thin lines, the E, S and W letters and the radar's walls.")
   General(page, y - 48, "Text", "text", false, "Text and numbers, and services on the radar.")
   General(page, y - 72, "North", "north", false, "The N on the compass. The radar's route uses it when the marker color is the same as the accent.")
   General(page, y - 96, "Experience", "xp", false, "The fill of the compass bar that shows your experience.")

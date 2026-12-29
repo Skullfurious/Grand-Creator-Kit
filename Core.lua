@@ -13,7 +13,6 @@ ns.ADDONS = {
   { id = "GrandCompassHUD", title = "Grand Compass HUD" },
   { id = "GrandNavigator", title = "Grand Navigator" },
   { id = "GrandNotifier", title = "Grand Notifier" },
-  { id = "GrandOptimizer", title = "Grand Optimizer" },
   { id = "GrandRadar", title = "Grand Radar" },
 }
 
