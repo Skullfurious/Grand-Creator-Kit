@@ -44,4 +44,4 @@ Copy the locale runtime first, then `ThemeKit.lua` (add the folder to `sync.py`)
 
 1. Update `CHANGELOG.txt` and `README.md`.
 2. Run the full check and confirm saved themes and old theme codes still work.
-3. When asked: run `..\publish.ps1 GrandCreatorKit <Version>` (bumps both version places, promotes `CHANGELOG.txt`, generates `RELEASE_NOTES.md`, commits, tags, pushes, and runs `.github/workflows/release.yml`). CurseForge upload activates once `## X-Curse-Project-ID` is in the TOC and `CF_API_TOKEN` is set via `..\publish.ps1 -SetCurseToken`.
+3. When asked: run `..\publish.ps1 GrandCreatorKit <Version>` (bumps both version places, promotes `CHANGELOG.txt`, generates `RELEASE_NOTES.md`, commits, tags, pushes, and runs `.github/workflows/release.yml` for GitHub Release + CurseForge once `CF_API_TOKEN` is set via `..\publish.ps1 -SetCurseToken`).

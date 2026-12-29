@@ -12,6 +12,7 @@
 ## Author: skullfurious
 ## X-License: GPL-3.0-or-later
 ## Version: 0.1.0
+## X-Curse-Project-ID: 1917629
 ## SavedVariables: GrandCreatorKitDB
 ## IconTexture: Interface\Icons\INV_Misc_Gem_Variety_01
 ## AddonCompartmentFunc: GrandCreatorKit_Click
