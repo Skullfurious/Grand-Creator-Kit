@@ -1,7 +1,6 @@
-First version: one place to make themes for every Grand addon.
-
-**New**
-- Make, edit, rename, import and export themes for Grand Compass HUD, Grand Navigator, Grand Notifier and Grand Radar.
-- Changes show on the addons while you edit, and in a preview of the compass bar, the XP window, an alert and the radar.
-- Match All Grand Addons keeps every Grand addon on one theme.
-- Themes saved in Grand Compass HUD are copied over, and its theme codes can be imported.
+- First version. Makes, edits, renames, imports and exports themes for Grand Compass HUD, Grand Navigator, Grand Notifier and Grand Radar.
+- Copies the themes you saved in Grand Compass HUD. Theme codes from Grand Compass HUD can be imported.
+- Shows changes on the addons while you edit.
+- One button puts a theme on every Grand addon, and Match All Grand Addons keeps them on the same one.
+- The preview shows the compass bar with its experience color, the XP window, an alert and the radar.
+- In English, German, Spanish, French, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese.
