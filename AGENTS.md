@@ -38,12 +38,10 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 
 ## Adding an addon
 
-Copy the locale runtime first, then `ThemeKit.lua` (add the folder to `sync.py`), list it in the TOC after the locale files, add `GrandCreatorKit` to `OptionalDeps`, draw with `Kit.Palette(id, db)`, fill the picker from `Kit.Ids()` and `Kit.Label(id)`, end it with `Kit.Picked(id)`, add a "Match All Grand Addons" checkbox (`Kit.Linked`, `Kit.SetLinked`, `Kit.LinkHelp`), call `Kit.Connect`, and add it to `ns.ADDONS` in `GrandCreatorKit/Core.lua` and to `theme-kit/test.py`. Copy the `full-deploy` pair and change `$name`.
+Copy the locale runtime first, then `ThemeKit.lua` (add the folder to `sync.py`), list it in the TOC after the locale files, add `GrandCreatorKit` to `OptionalDeps`, draw with `Kit.Palette(id, db)`, fill the picker from `Kit.Ids()` and `Kit.Label(id)`, end it with `Kit.Picked(id)`, add a "Match All Grand Addons" checkbox (`Kit.Linked`, `Kit.SetLinked`, `Kit.LinkHelp`), call `Kit.Connect`, and add it to `ns.ADDONS` in `GrandCreatorKit/Core.lua` and to `theme-kit/test.py`. Add `.pkgmeta` and `.github/workflows/release.yml` modelled on `GrandCompassHUD`.
 
 ## Release checklist
 
-1. Bump both version places. Update `CHANGELOG.txt`, `RELEASE_NOTES.md` (the release body), `README.md` and `CURSEFORGE.md`.
-2. Run the full check.
-3. Confirm saved themes and old theme codes still work.
-4. Commit, confirm `git status --short` is clean, then `..\deploy.ps1 GrandCreatorKit -ZipOnly`.
-5. When asked: push and tag. The tag runs `.github/workflows/release.yml` with `.pkgmeta`. The CurseForge upload also needs `## X-Curse-Project-ID` in the TOC and the `CF_API_TOKEN` secret; neither is set. Paste `CURSEFORGE.md`, the master of the project page, by hand.
+1. Update `CHANGELOG.txt` and `README.md`.
+2. Run the full check and confirm saved themes and old theme codes still work.
+3. When asked: run `..\publish.ps1 GrandCreatorKit <Version>` (bumps both version places, promotes `CHANGELOG.txt`, generates `RELEASE_NOTES.md`, commits, tags, pushes, and runs `.github/workflows/release.yml`). CurseForge upload activates once `## X-Curse-Project-ID` is in the TOC and `CF_API_TOKEN` is set via `..\publish.ps1 -SetCurseToken`.
