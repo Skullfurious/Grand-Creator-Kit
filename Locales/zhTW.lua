@@ -220,4 +220,10 @@ L["Compass Layout"] = "羅盤版面"
 L["All Grand addons match now, so they change together. Use the button below, or turn matching off."] = "所有 Grand 插件目前使用同一主題，會一起變化。請使用下方按鈕，或關閉此開關。"
 L["Puts this theme on every Grand addon you have."] = "將此主題套用到你擁有的所有 Grand 插件。"
 
+L["Grand Addons"] = "Grand 插件"
+L["Grand Minimap Button"] = "Grand 小地圖按鈕"
+L["Drag to move | Right-click to hide"] = "拖曳移動 | 右鍵隱藏"
+L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Grand 小地圖按鈕已隱藏。可在任一 Grand 插件的設定中重新啟用「%s」。"
+L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "顯示一個共用的小地圖按鈕，用來開啟所有 Grand 插件的設定。游標移上可選擇插件，拖曳可移動位置，或點右鍵隱藏。此開關在所有 Grand 插件間共用。"
+
 ns.RegisterLocale("zhTW", "繁體中文", L)

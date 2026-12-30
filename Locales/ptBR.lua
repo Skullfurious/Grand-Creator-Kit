@@ -220,4 +220,10 @@ L["Compass Layout"] = "Layout da bússola"
 L["All Grand addons match now, so they change together. Use the button below, or turn matching off."] = "Todos os addons Grand estão com o mesmo tema e mudam juntos. Use o botão abaixo ou desligue esta opção."
 L["Puts this theme on every Grand addon you have."] = "Aplica este tema a todos os addons Grand que você tem."
 
+L["Grand Addons"] = "Addons Grand"
+L["Grand Minimap Button"] = "Botão Grand do minimapa"
+L["Drag to move | Right-click to hide"] = "Arrastar: mover | Botão direito: ocultar"
+L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Botão Grand do minimapa oculto. Reative \"%s\" nas configurações de qualquer addon Grand."
+L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "Mostra um botão compartilhado no minimapa para abrir as configurações de todos os addons Grand. Passe o mouse para escolher um addon, arraste para mover ou clique com o botão direito para ocultar. Esta opção é compartilhada entre todos os addons Grand."
+
 ns.RegisterLocale("ptBR", "Português (Brasil)", L)

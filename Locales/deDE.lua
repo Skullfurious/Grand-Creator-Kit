@@ -220,4 +220,10 @@ L["Compass Layout"] = "Kompass-Layout"
 L["All Grand addons match now, so they change together. Use the button below, or turn matching off."] = "Alle Grand-Addons haben gerade dasselbe Design und wechseln gemeinsam. Nutze die Taste unten oder schalte das aus."
 L["Puts this theme on every Grand addon you have."] = "Wendet dieses Design auf jedes deiner Grand-Addons an."
 
+L["Grand Addons"] = "Grand-Addons"
+L["Grand Minimap Button"] = "Grand-Minikartenbutton"
+L["Drag to move | Right-click to hide"] = "Ziehen: verschieben | Rechtsklick: ausblenden"
+L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Grand-Minikartenbutton ausgeblendet. Aktiviere \"%s\" in den Einstellungen eines beliebigen Grand-Addons wieder."
+L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "Zeigt einen gemeinsamen Minikartenbutton für die Einstellungen aller Grand-Addons. Zum Auswählen darauf zeigen, zum Verschieben ziehen oder zum Ausblenden rechtsklicken. Dieser Schalter gilt für alle Grand-Addons gemeinsam."
+
 ns.RegisterLocale("deDE", "Deutsch", L)

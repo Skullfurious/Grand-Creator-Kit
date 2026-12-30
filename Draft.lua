@@ -17,6 +17,7 @@ local function Preview()
   if not (show or previewing) then return end
   previewing = show
   ns.EachClient(function(c) c.Preview(show and Draft.theme or nil) end)
+  Kit.RefreshHub(show and Draft.theme or false)
 end
 
 -- Tells the window and the addons that the draft is different now. Returns nothing.

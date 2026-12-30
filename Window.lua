@@ -407,6 +407,10 @@ local function BuildUse(f)
     Kit.SetLinked(on, ns.SharedId())
     W.Refresh()
   end, RW), "Match All Grand Addons", Kit.LinkHelp, "ANCHOR_LEFT")
+  W.Tip(W.Check(f, "Grand Minimap Button", RX, y - 54, Kit.HubShown, function(on)
+    Kit.SetHubShown(on)
+    W.Refresh()
+  end, RW), "Grand Minimap Button", Kit.HubHelp, "ANCHOR_LEFT")
 end
 
 -- The window itself ----------------------------------------------------------------------------------------------------

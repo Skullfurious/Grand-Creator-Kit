@@ -87,6 +87,14 @@ frame:SetScript("OnEvent", function(_, event, name)
   ns.RegisterOptions()
 end)
 
+Kit.RegisterHub("creator", {
+  title = "Grand Creator Kit",
+  order = 50,
+  open = function() ns.Open() end,
+  store = function() return ns.db end,
+  refresh = function() if ns.W and ns.W.Refresh then ns.W.Refresh() end end,
+})
+
 -- Saving ------------------------------------------------------------------------------------------------------
 
 -- True when name can be used for a new theme; otherwise false and the reason.
