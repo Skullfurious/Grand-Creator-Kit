@@ -96,6 +96,43 @@ Kit.RegisterHub("creator", {
   refresh = function() if ns.W and ns.W.Refresh then ns.W.Refresh() end end,
 })
 
+-- Concise status summary for the shared /gdebug command.
+local function DebugStatus()
+  local saved = 0
+  if ns.db and type(ns.db.themes) == "table" then
+    for _ in pairs(ns.db.themes) do saved = saved + 1 end
+  end
+  local clients = 0
+  ns.EachClient(function() clients = clients + 1 end)
+  return string.format("v%s | window=%s | savedThemes=%d | clients=%d | matchAll=%s",
+    tostring(ns.version), ns.IsOpen and ns.IsOpen() and "open" or "closed", saved, clients, Kit.Linked() and "on" or "off")
+end
+
+-- Detailed chat breakdown for /gdebug creator.
+local function DebugDetail()
+  local names, themes = {}, {}
+  ns.EachClient(function(c) names[#names + 1] = c.title or c.id end)
+  if ns.db and type(ns.db.themes) == "table" then
+    for k in pairs(ns.db.themes) do themes[#themes + 1] = tostring(k) end
+    table.sort(themes)
+  end
+  local chat = DEFAULT_CHAT_FRAME
+  local function say(s)
+    if chat and chat.AddMessage then pcall(chat.AddMessage, chat, s) else print(s) end
+  end
+  say("|cffd9bf4d[Grand Creator Kit]|r " .. DebugStatus())
+  say("  clients: " .. (#names > 0 and table.concat(names, ", ") or "none")
+    .. " | saved: " .. (#themes > 0 and table.concat(themes, ", ") or "none"))
+end
+
+Kit.RegisterDebug("creator", {
+  title = "Grand Creator Kit",
+  order = 60,
+  aliases = { "cre", "gcre", "kit" },
+  status = DebugStatus,
+  detail = DebugDetail,
+})
+
 -- Saving ------------------------------------------------------------------------------------------------------
 
 -- True when name can be used for a new theme; otherwise false and the reason.

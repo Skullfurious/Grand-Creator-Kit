@@ -10,7 +10,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 
 ## Facts
 
-- Commands: `/gcreator`, `/gck`. Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`). Licence: GPL-3.0-or-later.
+- Commands: `/gcre`, `/grandcreator` (plus shared `/gdebug` / `/gdebug creator`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`). Licence: GPL-3.0-or-later.
 - Version: `## Version` in the TOC and `ns.version` in `Core.lua`.
 - Globals: `GrandCreatorKit` (`Themes()`, `Register(client)`, `Open(id)`) and `GrandCreatorKit_Click` for the addon list.
 

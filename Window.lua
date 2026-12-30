@@ -486,7 +486,7 @@ end
 -- The entry in the addon list. Global because the client calls it by name.
 function GrandCreatorKit_Click() ns.Toggle() end
 
-SLASH_GRANDCREATORKIT1, SLASH_GRANDCREATORKIT2 = "/gcreator", "/gck"
+SLASH_GRANDCREATORKIT1, SLASH_GRANDCREATORKIT2 = "/gcre", "/grandcreator"
 SlashCmdList.GRANDCREATORKIT = function() ns.Toggle() end
 
 -- The page under Options > AddOns: a way in for players who look there first. Returns nothing.
@@ -499,7 +499,7 @@ function ns.RegisterOptions()
   text:SetWidth(600); text:SetWordWrap(true)
   W.Button(panel, "Open", 16, -90, 160, function() ns.Open() end)
   local note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  note:SetPoint("TOPLEFT", 16, -120); note:SetText("/gcreator, /gck")
+  note:SetPoint("TOPLEFT", 16, -120); note:SetText("/gcre, /grandcreator")
   local category = Settings.RegisterCanvasLayoutCategory(panel, ns.NAME)
   Settings.RegisterAddOnCategory(category)
 end

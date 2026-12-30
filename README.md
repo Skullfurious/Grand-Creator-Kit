@@ -21,7 +21,7 @@ Grand Creator Kit makes themes for **Grand Compass HUD**, **Grand Navigator**, *
 
 1. Copy `GrandCreatorKit` into `World of Warcraft\_forever_\Interface\AddOns\` and restart the game client.
 2. Enable **Grand Creator Kit** on the character select screen's AddOns list.
-3. Open it with `/gcreator` or `/gck`, from the Addon Compartment menu, or with the create button beside any Grand addon's theme picker.
+3. Open it with `/gcre` or `/grandcreator`, from the Addon Compartment menu, or with the create button beside any Grand addon's theme picker. Run `/gdebug` for a concise status of every installed Grand addon (`/gdebug creator` for Creator Kit details).
 
 ## Making a theme
 
