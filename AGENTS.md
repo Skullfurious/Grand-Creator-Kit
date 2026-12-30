@@ -5,8 +5,8 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.0` tagged and published (GitHub Release + CurseForge project `1917629`, under initial review). Repo is now on dev `0.1.1` (`## Version: 0.1.1`, `ns.version = "0.1.1"`) with an `Unreleased` section in `CHANGELOG.txt`.
-- Latest: overhauled `Weather.lua` with custom RLE TGA assets (`media\weather_flake.tga`, `weather_ember.tga`, `weather_mound.tga`), overlay effective-scale coordinate alignment, 160-particle 3-depth-layer snow with depth slip-past and screen-glass melt/drip droplets, 20-box overlapping organic snowbanks, additive glowing embers + smoky ash flecks + warm edge glow, safe read-only external UI auto-discovery (chat, action bars, quest tracker, unit frames, minimap, damage meters; Grand Radar excluded), zero-hook chat typing shake-off, and the localized "Include Game & Other UI" toggle across all 8 locales.
-- **Next:** animated scrolling scanlines across all Grand addons (`ThemeKit.lua` shared zero-allocation drift driver in `Kit.ApplyScanlines` matching `GrandCompassHUD`, skipping hidden frames), while awaiting in-game testing and initial CurseForge review.
+- Latest: added animated scrolling scanlines across all Grand addons via a single shared zero-allocation drift driver on `GrandThemeLink.scanDrift` in `ThemeKit.lua` (matching `GrandCompassHUD`'s 8 px/s downward drift, skipping hidden frames, pausing when empty), optional `scanlineScroll` and `scanlineSpeed` (2–60 px/s) theme keys, Scroll Scanlines and Scanline Speed controls in `Window.lua` + `Draft.lua` + `Core.lua`, `creator.scanlineScroll` in `GrandThemeLink.settings`, and translations across all 8 locales.
+- **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`), while awaiting in-game testing and initial CurseForge review.
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts

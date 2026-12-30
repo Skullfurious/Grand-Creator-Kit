@@ -208,7 +208,7 @@ end
 
 -- The general theme numbers a theme can set: lowest, highest and step.
 ns.GENERAL_RANGES = {
-  scanlineAlpha = { 0, 1, 0.05 }, scanlineSpacing = { 2, 16, 1 },
+  scanlineAlpha = { 0, 1, 0.05 }, scanlineSpacing = { 2, 16, 1 }, scanlineSpeed = { 2, 60, 1 },
 }
 -- The Grand Compass HUD numbers a theme can set: lowest, highest and step.
 ns.RANGES = {
@@ -248,6 +248,10 @@ function ns.Clean(theme)
   if type(theme.scanlineAlpha) == "number" then out.scanlineAlpha = clamp(theme.scanlineAlpha, ns.GENERAL_RANGES.scanlineAlpha[1], ns.GENERAL_RANGES.scanlineAlpha[2]) end
   if type(theme.scanlineSpacing) == "number" then
     out.scanlineSpacing = floor(clamp(theme.scanlineSpacing, ns.GENERAL_RANGES.scanlineSpacing[1], ns.GENERAL_RANGES.scanlineSpacing[2]) + 0.5)
+  end
+  if type(theme.scanlineScroll) == "boolean" then out.scanlineScroll = theme.scanlineScroll end
+  if type(theme.scanlineSpeed) == "number" then
+    out.scanlineSpeed = floor(clamp(theme.scanlineSpeed, ns.GENERAL_RANGES.scanlineSpeed[1], ns.GENERAL_RANGES.scanlineSpeed[2]) + 0.5)
   end
   if type(theme.cornerOrnaments) == "boolean" then out.cornerOrnaments = theme.cornerOrnaments end
   local own = {}

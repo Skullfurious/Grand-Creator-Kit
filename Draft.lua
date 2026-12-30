@@ -138,6 +138,32 @@ function Draft.SetScanlineSpacing(v)
   Draft.Notify()
 end
 
+-- Whether shared horizontal scanlines scroll downward on the draft theme.
+function Draft.ScanlineScroll() return Draft.theme.scanlineScroll ~= false end
+
+-- Enables or disables downward scrolling on shared horizontal scanlines on the draft theme.
+function Draft.SetScanlineScroll(on)
+  if on then
+    Draft.theme.scanlineScroll = nil
+  else
+    Draft.theme.scanlineScroll = false
+  end
+  Draft.changed = true
+  Draft.Notify()
+end
+
+-- Downward scroll speed (2 to 60 px/s) of shared horizontal scanlines on the draft theme.
+function Draft.ScanlineSpeed()
+  return type(Draft.theme.scanlineSpeed) == "number" and Draft.theme.scanlineSpeed or Kit.SCANLINE_DEFAULTS.speed
+end
+
+-- Sets the downward scroll speed (2 to 60 px/s) of shared horizontal scanlines on the draft theme.
+function Draft.SetScanlineSpeed(v)
+  Draft.theme.scanlineSpeed = math.floor(v + 0.5)
+  Draft.changed = true
+  Draft.Notify()
+end
+
 -- Active scanline RGB color (custom or automatic dark/light tint from background).
 function Draft.ScanlineColor()
   return Draft.theme.scanlineColor or Kit.ScanlineDefaultColor(Draft.theme.bg)

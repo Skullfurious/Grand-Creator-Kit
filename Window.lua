@@ -179,11 +179,15 @@ local function GeneralPage(page)
     "Scanlines", "Draws subtle horizontal scanlines over themed panels, bars, alerts and tooltips.")
   W.Tip(W.Check(page, "Corner Ornaments", MW / 2, y, Draft.CornerOrnaments, Draft.SetCornerOrnaments, MW / 2),
     "Corner Ornaments", "Draws decorative corner brackets inside themed tooltips, alerts and windows.")
-  W.Tip(W.Slider(page, "Scanline Opacity", 0, y - 24, MW, ns.GENERAL_RANGES.scanlineAlpha, Draft.ScanlineAlpha, Draft.SetScanlineAlpha, Percent, 100),
+  W.Tip(W.Check(page, "Scroll Scanlines", 0, y - 22, Draft.ScanlineScroll, Draft.SetScanlineScroll, MW),
+    "Scroll Scanlines", "Animates horizontal scanlines with a slow downward drift across themed frames.")
+  W.Tip(W.Slider(page, "Scanline Speed", 0, y - 46, MW, ns.GENERAL_RANGES.scanlineSpeed, Draft.ScanlineSpeed, Draft.SetScanlineSpeed, Plain, 1),
+    "Scanline Speed", "Downward scroll speed of horizontal scanlines, in pixels per second.")
+  W.Tip(W.Slider(page, "Scanline Opacity", 0, y - 70, MW, ns.GENERAL_RANGES.scanlineAlpha, Draft.ScanlineAlpha, Draft.SetScanlineAlpha, Percent, 100),
     "Scanline Opacity", "How visible the scanlines are. 0% hides them completely.")
-  W.Tip(W.Slider(page, "Scanline Spacing", 0, y - 48, MW, ns.GENERAL_RANGES.scanlineSpacing, Draft.ScanlineSpacing, Draft.SetScanlineSpacing, Plain, 1),
+  W.Tip(W.Slider(page, "Scanline Spacing", 0, y - 94, MW, ns.GENERAL_RANGES.scanlineSpacing, Draft.ScanlineSpacing, Draft.SetScanlineSpacing, Plain, 1),
     "Scanline Spacing", "Distance between horizontal scanlines, in pixels.")
-  W.Tip(W.Color(page, "Scanline Color", 0, y - 74, MW, Draft.ScanlineColor, Draft.SetScanlineColor, Draft.OwnScanlineColor),
+  W.Tip(W.Color(page, "Scanline Color", 0, y - 120, MW, Draft.ScanlineColor, Draft.SetScanlineColor, Draft.OwnScanlineColor),
     "Scanline Color", "Tint of the horizontal scanlines. Automatic uses black on dark backgrounds and soft grey on light ones.")
 end
 
@@ -578,6 +582,14 @@ function ns.RegisterCreatorSettings()
       set = function(v) EnsureDraftLoaded(); Draft.SetScanlines(v); W.Refresh() end,
       combatSafe = true,
       keywords = "theme scanlines crt lines",
+    },
+    {
+      id = "creator.scanlineScroll",
+      label = L["Scroll Scanlines"],
+      get = function() if Draft.theme then return Draft.ScanlineScroll() end return Kit.Palette(ns.SharedId()).scanlineScroll end,
+      set = function(v) EnsureDraftLoaded(); Draft.SetScanlineScroll(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "theme scanlines scroll animate drift crt",
     },
     {
       id = "creator.cornerOrnaments",
