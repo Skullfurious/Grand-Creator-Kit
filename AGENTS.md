@@ -5,13 +5,13 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.0` tagged and published (GitHub Release + CurseForge project `1917629`, under initial review). Repo is now on dev `0.1.1` (`## Version: 0.1.1`, `ns.version = "0.1.1"`) with an `Unreleased` section in `CHANGELOG.txt`.
-- Latest: added animated scrolling scanlines across all Grand addons via a single shared zero-allocation drift driver on `GrandThemeLink.scanDrift` in `ThemeKit.lua` (matching `GrandCompassHUD`'s 8 px/s downward drift, skipping hidden frames, pausing when empty), optional `scanlineScroll` and `scanlineSpeed` (2–60 px/s) theme keys, Scroll Scanlines and Scanline Speed controls in `Window.lua` + `Draft.lua` + `Core.lua`, `creator.scanlineScroll` in `GrandThemeLink.settings`, and translations across all 8 locales.
+- Latest: fixed live-tested Weather visual bugs in `Weather.lua`, `Core.lua`, and `media\weather_mound.tga` — eliminated floating ghost snowbanks (strict `GetEffectiveAlpha() > 0.08` on all boxes, read-only `HasVisiblePaintedVisual` check on external frames, removed loose `UIParent:GetChildren()` scan, `UnitExists` check for Target/Focus/Pet unit frames, action bar rows clustered strictly from visible occupied buttons), added `/gdebug weather` box diagnostics, and replaced the domed mound texture with a wide flat-crested cosine-feathered snow-drift ribbon plus two-pass smoothing, flush edge tapering, and adaptive narrow-frame segments.
 - **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`), while awaiting in-game testing and initial CurseForge review.
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
 
-- Commands: `/gcre`, `/grandcreator` (plus shared `/gdebug` / `/gdebug creator`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`). Licence: GPL-3.0-or-later.
+- Commands: `/gcre`, `/grandcreator` (plus shared `/gdebug` / `/gdebug creator` / `/gdebug weather`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`). Licence: GPL-3.0-or-later.
 - Version: `## Version` in the TOC and `ns.version` in `Core.lua`.
 - Globals: `GrandCreatorKit` (`Themes()`, `Register(client)`, `Open(id)`) and `GrandCreatorKit_Click` for the addon list.
 

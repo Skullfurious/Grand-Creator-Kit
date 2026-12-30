@@ -2,10 +2,11 @@ local _, ns = ...
 
 -- Zone-aware ambient UI weather engine:
 -- - Snow mode: 3-depth-layer crystalline snowfall with wind gusts, depth slip-past (no upper-frame rain shadow),
---   screen-glass melt & drip droplets, overlapping organic snowbank mounds, and lively shake-off snow puffs.
+--   screen-glass melt & drip droplets, smooth wind-sculpted snow-drift ribbons, and lively shake-off snow puffs.
 -- - Ashes & Cinders mode: ADD-blended flickering embers, dark smoky ash flecks, subtle warm edge glow, and spark bursts.
--- - Safe read-only auto-discovery of visible game and third-party UI frames (chat, action bars, quest tracker, unit
---   frames, minimap, damage meters) plus zero-hook read-only chat typing shake-off. Grand Radar is always excluded.
+-- - Safe read-only auto-discovery of verified visible game and third-party UI frames (chat, occupied action bar rows,
+--   quest tracker, existing unit frames, minimap, damage meters) with effective-alpha checks and painted-visual
+--   verification, plus zero-hook read-only chat typing shake-off. Grand Radar is always excluded.
 -- Runs on one unnamed click-through overlay frame with pre-allocated pools so OnUpdate performs zero allocations.
 local Kit = ns.ThemeKit
 local floor, min, max, abs, sin, random = math.floor, math.min, math.max, math.abs, math.sin, math.random
@@ -86,13 +87,15 @@ local CFG = {
   MAX_DRIPS = 6,
   MAX_BOXES = 20,
   MAX_EXT_BOXES = 16,
+  MAX_COLLECT_BTNS = 96,
   BINS = 18,
-  MAX_PILE_H = 14.0,
+  MAX_PILE_H = 12.0,
   MAX_EMBER_H = 4.6,
   MELT_RATE = 0.008,      -- very gentle melt while snowing so drifts stay lush
-  DIFFUSE_RATE = 1.6,     -- neighbor smoothing rate for organic snowbank contours
+  DIFFUSE_RATE = 4.2,     -- 2-pass neighbor smoothing rate for sleek wind-sculpted drifts
   GRAVITY = 210.0,        -- px/s^2 for dislodged snow puffs
-  DISCOVER_INTERVAL = 1.1,
+  DISCOVER_INTERVAL = 1.25,
+  MIN_ALPHA = 0.08,       -- minimum effective alpha to treat a frame or texture as visible
 }
 
 -- Depth-layer snow palettes and parameters: far (1), mid (2), near (3).
@@ -130,50 +133,81 @@ local EXT_QUEST_NAMES = {
 local EXT_MINIMAP_NAMES = {
   "MinimapCluster", "FlareMinimap", "FlareUI_Minimap", "Flare_Minimap", "Minimap",
 }
-local EXT_UNIT_NAMES = {
-  "PlayerFrame", "TargetFrame", "FocusFrame", "PetFrame",
-  "FlarePlayerFrame", "FlareTargetFrame", "FlareFocusFrame",
-  "FlareUI_PlayerFrame", "FlareUI_TargetFrame", "FlareUI_FocusFrame",
-  "Flare_PlayerFrame", "Flare_TargetFrame", "Flare_FocusFrame",
-  "ElvUF_Player", "ElvUF_Target", "ElvUF_Focus",
-  "SUFUnitplayer", "SUFUnittarget", "SUFUnitfocus",
-  "oUF_Player", "oUF_Target", "oUF_Focus",
-  "XPerl_Player", "XPerl_Target", "ZPerl_Player", "ZPerl_Target",
+local EXT_UNIT_SPECS = {
+  { name = "PlayerFrame",         unit = "player" },
+  { name = "FlarePlayerFrame",    unit = "player" },
+  { name = "FlareUI_PlayerFrame", unit = "player" },
+  { name = "Flare_PlayerFrame",   unit = "player" },
+  { name = "ElvUF_Player",        unit = "player" },
+  { name = "SUFUnitplayer",       unit = "player" },
+  { name = "oUF_Player",          unit = "player" },
+  { name = "XPerl_Player",        unit = "player" },
+  { name = "ZPerl_Player",        unit = "player" },
+  { name = "TargetFrame",         unit = "target" },
+  { name = "FlareTargetFrame",    unit = "target" },
+  { name = "FlareUI_TargetFrame", unit = "target" },
+  { name = "Flare_TargetFrame",   unit = "target" },
+  { name = "ElvUF_Target",        unit = "target" },
+  { name = "SUFUnittarget",       unit = "target" },
+  { name = "oUF_Target",          unit = "target" },
+  { name = "XPerl_Target",        unit = "target" },
+  { name = "ZPerl_Target",        unit = "target" },
+  { name = "FocusFrame",          unit = "focus"  },
+  { name = "FlareFocusFrame",     unit = "focus"  },
+  { name = "FlareUI_FocusFrame",  unit = "focus"  },
+  { name = "Flare_FocusFrame",    unit = "focus"  },
+  { name = "ElvUF_Focus",         unit = "focus"  },
+  { name = "SUFUnitfocus",        unit = "focus"  },
+  { name = "oUF_Focus",           unit = "focus"  },
+  { name = "PetFrame",            unit = "pet"    },
+  { name = "FlarePetFrame",       unit = "pet"    },
+  { name = "FlareUI_PetFrame",    unit = "pet"    },
+  { name = "Flare_PetFrame",      unit = "pet"    },
+  { name = "ElvUF_Pet",           unit = "pet"    },
+  { name = "SUFUnitpet",          unit = "pet"    },
+  { name = "oUF_Pet",             unit = "pet"    },
 }
 local EXT_METER_NAMES = {
   "DetailsBaseFrame1", "DetailsBaseFrame2", "Recount_MainWindow", "SkadaBarWindowSkada",
 }
-local EXT_BAR_NAMES = {
-  "BT4Bar1", "BT4Bar2", "BT4Bar3", "BT4Bar4", "BT4Bar5",
-  "BT4Bar6", "BT4Bar7", "BT4Bar8", "BT4Bar9", "BT4Bar10",
-  "DominosFrame1", "DominosFrame2", "DominosFrame3", "DominosFrame4", "DominosFrame5",
-  "DominosFrame6", "DominosFrame7", "DominosFrame8", "DominosFrame9", "DominosFrame10",
-  "ElvUI_Bar1", "ElvUI_Bar2", "ElvUI_Bar3", "ElvUI_Bar4", "ElvUI_Bar5", "ElvUI_Bar6",
-  "FlareActionBar1", "FlareActionBar2", "FlareActionBar3", "FlareActionBar4",
-  "FlareUI_ActionBar1", "FlareUI_ActionBar2", "FlareUI_ActionBar3", "FlareUI_ActionBar4",
-  "Flare_ActionBar1", "Flare_ActionBar2", "Flare_ActionBar3", "Flare_ActionBar4",
-  "StanceBarFrame", "PetActionBarFrame",
-}
 
--- Pre-built action button name rows for synthesizing crisp top edges across Blizzard/Flare/skinned bars.
-local BUTTON_ROWS = {}
+-- Pre-built action button specifications for synthesizing row rects strictly from visible occupied buttons.
+local ACTION_BTN_SPECS = {}
 do
-  local specs = {
-    { id = "ext.bar.main",   prefix = "ActionButton",              count = 12 },
-    { id = "ext.bar.bl",     prefix = "MultiBarBottomLeftButton",  count = 12 },
-    { id = "ext.bar.br",     prefix = "MultiBarBottomRightButton", count = 12 },
-    { id = "ext.bar.right",  prefix = "MultiBarRightButton",       count = 12 },
-    { id = "ext.bar.left",   prefix = "MultiBarLeftButton",        count = 12 },
-    { id = "ext.bar.stance", prefix = "StanceButton",              count = 10 },
-    { id = "ext.bar.pet",    prefix = "PetActionButton",           count = 10 },
+  local groups = {
+    { prefix = "ActionButton",              count = 12,  action = true  },
+    { prefix = "MultiBarBottomLeftButton",  count = 12,  action = true  },
+    { prefix = "MultiBarBottomRightButton", count = 12,  action = true  },
+    { prefix = "MultiBarRightButton",       count = 12,  action = true  },
+    { prefix = "MultiBarLeftButton",        count = 12,  action = true  },
+    { prefix = "BT4Button",                 count = 120, action = true  },
+    { prefix = "DominosActionButton",       count = 60,  action = true  },
+    { prefix = "ElvUI_Bar1Button",          count = 12,  action = true  },
+    { prefix = "ElvUI_Bar2Button",          count = 12,  action = true  },
+    { prefix = "ElvUI_Bar3Button",          count = 12,  action = true  },
+    { prefix = "ElvUI_Bar4Button",          count = 12,  action = true  },
+    { prefix = "ElvUI_Bar5Button",          count = 12,  action = true  },
+    { prefix = "ElvUI_Bar6Button",          count = 12,  action = true  },
+    { prefix = "FlareActionButton",         count = 48,  action = true  },
+    { prefix = "StanceButton",              count = 10,  action = false },
+    { prefix = "PetActionButton",           count = 10,  action = false },
+    { prefix = "BT4StanceButton",           count = 10,  action = false },
+    { prefix = "BT4PetButton",              count = 10,  action = false },
   }
-  for s = 1, #specs do
-    local sp = specs[s]
-    local names = {}
-    for i = 1, sp.count do names[i] = sp.prefix .. i end
-    BUTTON_ROWS[s] = { id = sp.id, names = names }
+  local idx = 0
+  for g = 1, #groups do
+    local grp = groups[g]
+    for i = 1, grp.count do
+      idx = idx + 1
+      local bName = grp.prefix .. i
+      ACTION_BTN_SPECS[idx] = { name = bName, iconName = bName .. "Icon", checkAction = grp.action }
+    end
   end
 end
+
+-- Pre-built clustered action bar row IDs (zero string allocations during discovery).
+local BAR_ROW_IDS = {}
+for i = 1, CFG.MAX_EXT_BOXES do BAR_ROW_IDS[i] = "ext.bar." .. i end
 
 -- Runtime state container (single table to avoid upvalue bloat; zero allocations after load).
 local S = {
@@ -193,10 +227,13 @@ local S = {
   lastChatFocus = nil,
   lastFocusIsChat = false,
   lastChatText = nil,
+  visFrame = nil,
+  visDepth = 0,
 }
 
--- Cached name classification for UIParent children scan (prevents repeated :lower() allocations).
-local childNameClass = {}
+-- Reusable scratch state for action button Y-row clustering and unit deduplication (zero allocations).
+local BTN = { l = {}, r = {}, t = {}, w = {}, idx = {}, count = 0 }
+local unitFound = { player = false, target = false, focus = false, pet = false }
 
 -- Parallel particle pool arrays (zero table allocations during OnUpdate).
 local P = {
@@ -450,21 +487,49 @@ local function UpdateOverlayMetrics()
   end
 end
 
--- Safely extracts a frame's left, right, top coordinates converted into overlay coordinate space.
-local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
-  if not IsFrameObj(f) then return nil end
+-- Returns effective alpha (0..1) of a frame or region, falling back to walking parent GetAlpha() when unavailable.
+local function EffectiveAlpha(f)
+  if type(f.GetEffectiveAlpha) == "function" then
+    local okA, a = pcall(f.GetEffectiveAlpha, f)
+    a = okA and SafeNum(a) or nil
+    if a ~= nil then return a end
+  end
+  local prod = 1.0
+  local cur = f
+  for _ = 1, 8 do
+    if not IsFrameObj(cur) then break end
+    if type(cur.GetAlpha) == "function" then
+      local okA, a = pcall(cur.GetAlpha, cur)
+      a = okA and SafeNum(a) or nil
+      if a ~= nil then
+        prod = prod * a
+        if prod <= CFG.MIN_ALPHA then return prod end
+      end
+    end
+    if type(cur.GetParent) ~= "function" then break end
+    local okP, p = pcall(cur.GetParent, cur)
+    if not okP or not IsFrameObj(p) or p == cur or p == UIParent or p == WorldFrame then break end
+    cur = p
+  end
+  return prod
+end
+
+-- Safely checks whether a frame or region is visible and above the minimum effective alpha threshold.
+local function IsVisiblyShown(f)
+  if not IsFrameObj(f) then return false end
   local okV, vis
   if type(f.IsVisible) == "function" then
     okV, vis = pcall(f.IsVisible, f)
   elseif type(f.IsShown) == "function" then
     okV, vis = pcall(f.IsShown, f)
   end
-  if not (okV and vis) then return nil end
-  if type(f.GetAlpha) == "function" then
-    local okA, a = pcall(f.GetAlpha, f)
-    a = okA and SafeNum(a) or nil
-    if a and a <= 0.04 then return nil end
-  end
+  if not (okV and vis) then return false end
+  return EffectiveAlpha(f) > CFG.MIN_ALPHA
+end
+
+-- Safely extracts a frame's left, right, top coordinates converted into overlay coordinate space.
+local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
+  if not IsVisiblyShown(f) then return nil end
   if type(f.GetLeft) ~= "function" or type(f.GetRight) ~= "function" or type(f.GetTop) ~= "function" then
     return nil
   end
@@ -709,40 +774,58 @@ local function TrySpawnDrip(x, y)
   return false
 end
 
--- Updates a cap slot's overlapping organic mound textures and cached total height (zero allocations).
+-- Updates a cap slot's smooth continuous snow-drift ribbon textures and cached total height (zero allocations).
 local function RenderCap(cap)
   local span = cap.right - cap.left
   if span <= 0 then return end
   local binsN = CFG.BINS
-  local binW = span / binsN
   local bins, tex = cap.bins, cap.tex
   local isCinder = (S.activeEffect == "cinders")
-  local baseW = max(binW * 2.40, 16)
-  local edgeW = min(baseW, span * 0.62)
-  local overhang = isCinder and 1.8 or 2.8
+  local overhang = isCinder and 1.4 or 2.0
   local top = cap.top - overhang
   local total = 0
+  for k = 1, binsN do total = total + bins[k] end
+  cap.total = total
+
+  -- Adapt active segment count to box width so narrow frames get a sleek cap instead of cramped overlap.
+  local segs
+  if span <= 48 then
+    segs = 1
+  elseif span <= 80 then
+    segs = 3
+  else
+    segs = floor(span / 22 + 0.5)
+    if segs < 4 then segs = 4 elseif segs > binsN then segs = binsN end
+  end
+
   local glowPulse = isCinder and (0.78 + 0.22 * sin(S.simTime * 3.1 + cap.seed)) or 1.0
   local ov = S.overlay
+  local segW = segs == 1 and span or min(span, (span / segs) * 2.35)
+  local travel = span - segW
 
-  for k = 1, binsN do
-    local h = bins[k]
-    total = total + h
-    local t = tex[k]
+  for s = 1, segs do
+    local h
+    if segs == 1 then
+      h = total / binsN
+    else
+      local u = (s - 0.5) / segs
+      local pos = 1 + u * (binsN - 1)
+      local i0 = floor(pos)
+      local i1 = i0 < binsN and (i0 + 1) or binsN
+      local frac = pos - i0
+      h = bins[i0] * (1 - frac) + bins[i1] * frac
+    end
+    local t = tex[s]
     if h >= 0.30 then
-      local w = (k == 1 or k == binsN) and edgeW or baseW
-      local drawH = isCinder and (h * 1.35 + 2.5) or (h * 1.42 + 2.4)
-      local cx = cap.left + (k - 0.5) * binW
-      local x = cx - w * 0.5
-      if x < cap.left - 3 then x = cap.left - 3 end
-      if x + w > cap.right + 3 then x = cap.right + 3 - w end
-      t:SetSize(w, drawH)
+      local drawH = isCinder and (h * 1.15 + 2.0) or (h * 1.05 + 2.2)
+      local x = segs == 1 and cap.left or (cap.left + travel * ((s - 1) / (segs - 1)))
+      t:SetSize(segW, drawH)
       t:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", x, top)
       if isCinder then
         local a = Clamp(h / CFG.MAX_EMBER_H, 0.15, 1.0) * 0.34 * glowPulse
         t:SetAlpha(a)
       else
-        local a = h < 2.2 and (0.40 + 0.56 * (h / 2.2)) or 0.96
+        local a = h < 2.0 and (0.42 + 0.54 * (h / 2.0)) or 0.96
         t:SetAlpha(a)
       end
       SetTexShown(t, true)
@@ -750,7 +833,9 @@ local function RenderCap(cap)
       SetTexShown(t, false)
     end
   end
-  cap.total = total
+  for s = segs + 1, binsN do
+    SetTexShown(tex[s], false)
+  end
 end
 
 -- Configures mound art style on every cap slot for snow vs cinders mode.
@@ -805,107 +890,273 @@ local function AddExternalRect(id, bl, br, bt, isChat)
   return true
 end
 
--- Tries to add a global named frame (read-only) to extPool.
+-- Returns true when a texture asset value represents a real painted texture or non-transparent color.
+local function HasPaintedAsset(v)
+  if type(issecretvalue) == "function" then
+    local ok, secret = pcall(issecretvalue, v)
+    if ok and secret then return false end
+  end
+  local tv = type(v)
+  if tv == "number" then return v > 0 end
+  if tv == "string" then return v ~= "" and v ~= "Color-00000000" end
+  return false
+end
+
+-- Returns true when region tex is a visible, non-zero-size painted Texture with effective alpha > MIN_ALPHA.
+local function IsPaintedTexture(tex)
+  if not IsVisiblyShown(tex) then return false end
+  if type(tex.GetObjectType) == "function" then
+    local okT, otype = pcall(tex.GetObjectType, tex)
+    if not (okT and SafeStr(otype) == "Texture") then return false end
+  end
+  if type(tex.GetWidth) == "function" and type(tex.GetHeight) == "function" then
+    local okW, w = pcall(tex.GetWidth, tex)
+    local okH, h = pcall(tex.GetHeight, tex)
+    w = okW and SafeNum(w) or nil
+    h = okH and SafeNum(h) or nil
+    if not (w and h and w >= 2 and h >= 2) then return false end
+  end
+  if type(tex.GetVertexColor) == "function" then
+    local okV, _, _, _, va = pcall(tex.GetVertexColor, tex)
+    va = okV and SafeNum(va) or nil
+    if va ~= nil and va <= CFG.MIN_ALPHA then return false end
+  end
+  local hasArt = false
+  if type(tex.GetTexture) == "function" then
+    local okT, asset = pcall(tex.GetTexture, tex)
+    if okT and HasPaintedAsset(asset) then hasArt = true end
+  end
+  if not hasArt and type(tex.GetAtlas) == "function" then
+    local okA, atlas = pcall(tex.GetAtlas, tex)
+    if okA and SafeStr(atlas) ~= nil then hasArt = true end
+  end
+  return hasArt
+end
+
+-- Forward declaration for mutually recursive child visual inspection.
+local HasVisiblePaintedVisual
+
+-- Checks vararg regions returned by frame:GetRegions() without allocating a table.
+local function HasPaintedRegionVararg(...)
+  local n = select("#", ...)
+  if n > 32 then n = 32 end
+  for i = 1, n do
+    if IsPaintedTexture(select(i, ...)) then return true end
+  end
+  return false
+end
+
+-- Checks vararg child frames returned by frame:GetChildren() up to depth 2 without allocating a table.
+local function HasPaintedChildVararg(depth, ...)
+  local n = select("#", ...)
+  if n > 24 then n = 24 end
+  for i = 1, n do
+    local child = select(i, ...)
+    if IsVisiblyShown(child) and HasVisiblePaintedVisual(child, depth) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Non-allocating pcall helpers using S.visFrame and S.visDepth.
+local function PollFrameRegions()
+  return HasPaintedRegionVararg(S.visFrame:GetRegions())
+end
+local function PollFrameChildren()
+  return HasPaintedChildVararg(S.visDepth, S.visFrame:GetChildren())
+end
+
+-- Read-only visual check: confirms an external UI frame has at least one visible painted texture, StatusBar, or Minimap.
+HasVisiblePaintedVisual = function(frame, depth)
+  if not IsVisiblyShown(frame) then return false end
+  if type(frame.GetObjectType) == "function" then
+    local okO, otype = pcall(frame.GetObjectType, frame)
+    otype = okO and SafeStr(otype) or nil
+    if otype == "Minimap" then return true end
+    if otype == "StatusBar" and type(frame.GetStatusBarTexture) == "function" then
+      local okB, sbTex = pcall(frame.GetStatusBarTexture, frame)
+      if okB and IsPaintedTexture(sbTex) then return true end
+    end
+  end
+  local prevF, prevD = S.visFrame, S.visDepth
+  if type(frame.GetRegions) == "function" then
+    S.visFrame = frame
+    local okR, found = pcall(PollFrameRegions)
+    S.visFrame = prevF
+    if okR and found then return true end
+  end
+  local d = depth or 0
+  if d < 2 and type(frame.GetChildren) == "function" then
+    S.visFrame = frame
+    S.visDepth = d + 1
+    local okC, found = pcall(PollFrameChildren)
+    S.visFrame, S.visDepth = prevF, prevD
+    if okC and found then return true end
+  end
+  return false
+end
+
+-- Safely checks whether a unit token ("player", "target", "focus", "pet") currently exists.
+local function SafeUnitExists(unit)
+  if unit == "player" then return true end
+  if type(UnitExists) ~= "function" then return false end
+  local ok, exists = pcall(UnitExists, unit)
+  if not ok then return false end
+  if type(issecretvalue) == "function" then
+    local okS, sec = pcall(issecretvalue, exists)
+    if okS and sec then return false end
+  end
+  return exists == true or exists == 1
+end
+
+-- Tries to add a visually verified global named frame (read-only) to extPool.
 local function TryExternalGlobal(name, idPrefix, isChat)
   if S.extCount >= CFG.MAX_EXT_BOXES or IsRadarName(name) then return false end
   local f = _G[name]
   if not IsFrameObj(f) then return false end
   local bl, br, bt = ReadFrameBounds(f, 2, 0, 0.72)
   if not bl then return false end
+  if not HasVisiblePaintedVisual(f, 0) then return false end
   return AddExternalRect(idPrefix or name, bl, br, bt, isChat)
 end
 
--- Synthesizes one clean bounding top edge from a row of visible action buttons (read-only, zero allocations).
-local function TryButtonRow(rowSpec)
-  if S.extCount >= CFG.MAX_EXT_BOXES then return end
-  local names = rowSpec.names
-  local minL, maxR, maxT
-  local count = 0
-  for i = 1, #names do
-    local btn = _G[names[i]]
-    if IsFrameObj(btn) then
-      local bl, br, bt = ReadFrameBounds(btn, 0, 0, 0.45)
-      if bl then
-        if not minL or bl < minL then minL = bl end
-        if not maxR or br > maxR then maxR = br end
-        if not maxT or bt > maxT then maxT = bt end
-        count = count + 1
+-- Returns true when an action/stance/pet button is visibly occupied (via HasAction or visible painted icon texture).
+local function IsOccupiedActionButton(btn, iconName, checkAction)
+  if type(btn.GetWidth) == "function" and type(btn.GetHeight) == "function" then
+    local okW, w = pcall(btn.GetWidth, btn)
+    local okH, h = pcall(btn.GetHeight, btn)
+    w = okW and SafeNum(w) or nil
+    h = okH and SafeNum(h) or nil
+    if w and (w < 14 or w > 120) then return false end
+    if h and (h < 14 or h > 120) then return false end
+  end
+  if checkAction and type(HasAction) == "function" then
+    local slot = SafeNum(btn.action)
+    if slot == nil and type(btn.GetAttribute) == "function" then
+      local okA, attr = pcall(btn.GetAttribute, btn, "action")
+      slot = okA and SafeNum(attr) or nil
+    end
+    if slot ~= nil then
+      local okH, has = pcall(HasAction, slot)
+      if okH then
+        if type(issecretvalue) == "function" then
+          local okS, sec = pcall(issecretvalue, has)
+          if okS and sec then return false end
+        end
+        return has == true or has == 1
       end
     end
   end
-  if count >= 2 and minL and maxR and maxT and (maxR - minL) >= 24 then
-    AddExternalRect(rowSpec.id, minL, maxR, maxT, false)
-  end
+  local ico = btn.icon or btn.Icon or (iconName and _G[iconName])
+  return IsPaintedTexture(ico)
 end
 
--- Classifies a UIParent direct child frame name once and caches the result to avoid repeated string allocations.
-local function ClassifyChildName(name)
-  local cached = childNameClass[name]
-  if cached ~= nil then return cached end
-  if IsRadarName(name) then
-    childNameClass[name] = false
-    return false
-  end
-  local lo = name:lower()
-  if lo:find("grand", 1, true) or lo:find("tooltip", 1, true) or lo:find("dropdown", 1, true)
-     or lo:find("worldmap", 1, true) or lo:find("nameplate", 1, true) or lo:find("popup", 1, true)
-     or lo:find("backdrop", 1, true) or lo:find("fullscreen", 1, true) then
-    childNameClass[name] = false
-    return false
-  end
-  if lo:find("flare", 1, true) and lo:find("chat", 1, true) then
-    childNameClass[name] = "chat"
-    return "chat"
-  end
-  if lo:find("flare", 1, true) or lo:find("questtracker", 1, true) or lo:find("objectivetracker", 1, true)
-     or lo:find("actionbar", 1, true) or lo:find("detailsbase", 1, true)
-     or lo:find("unitplayer", 1, true) or lo:find("unittarget", 1, true) or lo:find("unitfocus", 1, true)
-     or lo:find("playerframe", 1, true) or lo:find("targetframe", 1, true) or lo:find("focusframe", 1, true) then
-    childNameClass[name] = "ui"
-    return "ui"
-  end
-  childNameClass[name] = false
-  return false
-end
-
--- Scans vararg children returned by UIParent:GetChildren() without allocating a table.
-local function ScanChildrenVararg(...)
-  local n = select("#", ...)
-  for i = 1, n do
-    if S.extCount >= CFG.MAX_EXT_BOXES then return end
-    local child = select(i, ...)
-    if IsFrameObj(child) and type(child.GetName) == "function" then
-      local okN, name = pcall(child.GetName, child)
-      name = okN and SafeStr(name) or nil
-      if name then
-        local kind = ClassifyChildName(name)
-        if kind then
-          local bl, br, bt = ReadFrameBounds(child, 2, 0, 0.70)
-          if bl then
-            local okH, h
-            if type(child.GetHeight) == "function" then okH, h = pcall(child.GetHeight, child) end
-            h = okH and SafeNum(h) or nil
-            if not h or (h >= 14 and h <= S.screenH * 0.80) then
-              AddExternalRect(kind == "chat" and "ext.chat" or name, bl, br, bt, kind == "chat")
-            end
+-- Synthesizes clean horizontal action bar row rects strictly from visible occupied action buttons (zero allocations).
+local function DiscoverActionBars()
+  local n = 0
+  local bL, bR, bT, bW, bIdx = BTN.l, BTN.r, BTN.t, BTN.w, BTN.idx
+  for i = 1, #ACTION_BTN_SPECS do
+    if n >= CFG.MAX_COLLECT_BTNS then break end
+    local spec = ACTION_BTN_SPECS[i]
+    local btn = _G[spec.name]
+    if IsFrameObj(btn) then
+      local bl, br, bt = ReadFrameBounds(btn, 0, 0, 0.25)
+      if bl and IsOccupiedActionButton(btn, spec.iconName, spec.checkAction) then
+        local dup = false
+        for j = 1, n do
+          if abs(bL[j] - bl) <= 4 and abs(bT[j] - bt) <= 4 then
+            dup = true
+            break
           end
+        end
+        if not dup then
+          n = n + 1
+          bL[n] = bl
+          bR[n] = br
+          bT[n] = bt
+          bW[n] = br - bl
+          bIdx[n] = n
         end
       end
     end
   end
+  BTN.count = n
+  if n < 2 then return end
+
+  -- Insertion-sort indices by top Y descending.
+  for i = 2, n do
+    local key = bIdx[i]
+    local keyT = bT[key]
+    local j = i - 1
+    while j >= 1 and bT[bIdx[j]] < keyT do
+      bIdx[j + 1] = bIdx[j]
+      j = j - 1
+    end
+    bIdx[j + 1] = key
+  end
+
+  -- Split into same-Y rows (<= 10 px), sort each row left-to-right, and cluster contiguous buttons.
+  local rowNum = 0
+  local pos = 1
+  while pos <= n and S.extCount < CFG.MAX_EXT_BOXES do
+    local bandEnd = pos
+    local bandT = bT[bIdx[pos]]
+    while bandEnd < n and abs(bT[bIdx[bandEnd + 1]] - bandT) <= 10 do
+      bandEnd = bandEnd + 1
+    end
+
+    if bandEnd > pos then
+      for i = pos + 1, bandEnd do
+        local key = bIdx[i]
+        local keyL = bL[key]
+        local j = i - 1
+        while j >= pos and bL[bIdx[j]] > keyL do
+          bIdx[j + 1] = bIdx[j]
+          j = j - 1
+        end
+        bIdx[j + 1] = key
+      end
+
+      local first = bIdx[pos]
+      local runL, runR, runT = bL[first], bR[first], bT[first]
+      local runW, runCount = bW[first], 1
+
+      for i = pos + 1, bandEnd do
+        local k = bIdx[i]
+        local avgW = runW / runCount
+        local maxGap = max(18, avgW * 0.75)
+        if bL[k] - runR <= maxGap then
+          if bR[k] > runR then runR = bR[k] end
+          if bT[k] > runT then runT = bT[k] end
+          runW = runW + bW[k]
+          runCount = runCount + 1
+        else
+          if runCount >= 2 and (runR - runL) >= 44 and rowNum < CFG.MAX_EXT_BOXES then
+            rowNum = rowNum + 1
+            AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runT, false)
+          end
+          runL, runR, runT = bL[k], bR[k], bT[k]
+          runW, runCount = bW[k], 1
+        end
+      end
+
+      if runCount >= 2 and (runR - runL) >= 44 and rowNum < CFG.MAX_EXT_BOXES then
+        rowNum = rowNum + 1
+        AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runT, false)
+      end
+    end
+
+    pos = bandEnd + 1
+  end
 end
 
--- Helper passed to pcall so UIParent child scanning allocates no closure in OnUpdate.
-local function PollUIParentChildren()
-  ScanChildrenVararg(UIParent:GetChildren())
-end
-
--- Periodically discovers visible game and third-party UI frames (read-only, zero taint, zero steady-state allocations).
+-- Periodically discovers visually verified game and third-party UI frames (read-only, zero taint, zero allocations).
 local function DiscoverExternalBoxes()
   S.extCount = 0
   if not Weather.IncludeGameUI() then return end
 
-  -- 1. Chat window (Flare UI / custom wrapper / Blizzard ChatFrame1). Only one clean top edge is kept.
+  -- 1. Chat window (Flare UI / custom wrapper / Blizzard ChatFrame1). Only one visually verified top edge is kept.
   local gotChat = false
   for i = 1, #EXT_CHAT_NAMES do
     if TryExternalGlobal(EXT_CHAT_NAMES[i], "ext.chat", true) then
@@ -921,29 +1172,33 @@ local function DiscoverExternalBoxes()
       pName = okN and SafeStr(pName) or nil
       if not IsRadarName(pName) then
         local bl, br, bt = ReadFrameBounds(parent, 2, 0, 0.65)
-        if bl then AddExternalRect("ext.chat", bl, br, bt, true) end
+        if bl and HasVisiblePaintedVisual(parent, 0) then
+          AddExternalRect("ext.chat", bl, br, bt, true)
+        end
       end
     end
   end
 
-  -- 2. Action button rows (cleanly covers Blizzard Classic, Flare UI, and custom skins) + common bar addon frames.
-  for r = 1, #BUTTON_ROWS do TryButtonRow(BUTTON_ROWS[r]) end
-  for i = 1, #EXT_BAR_NAMES do TryExternalGlobal(EXT_BAR_NAMES[i], nil, false) end
+  -- 2. Action bars: strictly synthesized from visible occupied action buttons clustered by contiguous Y rows.
+  DiscoverActionBars()
 
-  -- 3. Quest tracker, minimap, unit frames (Player/Target/Focus/Pet), and damage meters.
+  -- 3. Quest tracker, minimap, existing unit frames (Player/Target/Focus/Pet), and damage meters.
   for i = 1, #EXT_QUEST_NAMES do
     if TryExternalGlobal(EXT_QUEST_NAMES[i], "ext.quest", false) then break end
   end
   for i = 1, #EXT_MINIMAP_NAMES do
     if TryExternalGlobal(EXT_MINIMAP_NAMES[i], "ext.minimap", false) then break end
   end
-  for i = 1, #EXT_UNIT_NAMES do TryExternalGlobal(EXT_UNIT_NAMES[i], nil, false) end
-  for i = 1, #EXT_METER_NAMES do TryExternalGlobal(EXT_METER_NAMES[i], nil, false) end
-
-  -- 4. Safe read-only UIParent child scan for Flare UI / custom HUD panels not matched above.
-  if S.extCount < CFG.MAX_EXT_BOXES and IsFrameObj(UIParent) and type(UIParent.GetChildren) == "function" then
-    pcall(PollUIParentChildren)
+  unitFound.player, unitFound.target, unitFound.focus, unitFound.pet = false, false, false, false
+  for i = 1, #EXT_UNIT_SPECS do
+    local sp = EXT_UNIT_SPECS[i]
+    if not unitFound[sp.unit] and SafeUnitExists(sp.unit) then
+      if TryExternalGlobal(sp.name, nil, false) then
+        unitFound[sp.unit] = true
+      end
+    end
   end
+  for i = 1, #EXT_METER_NAMES do TryExternalGlobal(EXT_METER_NAMES[i], nil, false) end
 end
 
 -- Assigns or updates one active cap slot in capPool (zero allocations).
@@ -1177,12 +1432,14 @@ local function StepSnow(dt, inten, windX)
             local catchProb = SNOW_LAYER_CATCH[layer] or 0.45
             if bins[bin] > maxPileH * 0.75 then catchProb = catchProb * 0.28 end
             if random() < catchProb then
-              local add = (layer == 3 and 2.1 or (layer == 2 and 1.7 or 1.2))
+              local add = (layer == 3 and 1.9 or (layer == 2 and 1.5 or 1.1))
               bins[bin] = min(maxPileH, bins[bin] + add)
-              if bin > 1 then bins[bin - 1] = min(maxPileH, bins[bin - 1] + add * 0.58) end
-              if bin < binsN then bins[bin + 1] = min(maxPileH, bins[bin + 1] + add * 0.58) end
-              if bin > 2 then bins[bin - 2] = min(maxPileH, bins[bin - 2] + add * 0.24) end
-              if bin < binsN - 1 then bins[bin + 2] = min(maxPileH, bins[bin + 2] + add * 0.24) end
+              if bin > 1 then bins[bin - 1] = min(maxPileH, bins[bin - 1] + add * 0.72) end
+              if bin < binsN then bins[bin + 1] = min(maxPileH, bins[bin + 1] + add * 0.72) end
+              if bin > 2 then bins[bin - 2] = min(maxPileH, bins[bin - 2] + add * 0.42) end
+              if bin < binsN - 1 then bins[bin + 2] = min(maxPileH, bins[bin + 2] + add * 0.42) end
+              if bin > 3 then bins[bin - 3] = min(maxPileH, bins[bin - 3] + add * 0.18) end
+              if bin < binsN - 2 then bins[bin + 3] = min(maxPileH, bins[bin + 3] + add * 0.18) end
               landed = true
               break
             end
@@ -1240,22 +1497,32 @@ local function StepSnow(dt, inten, windX)
 
   local melt = CFG.MELT_RATE * dt
   local dustBase = 0.20 * inten * dt
-  local diffK = min(0.35, CFG.DIFFUSE_RATE * dt)
+  local diffK = min(0.45, CFG.DIFFUSE_RATE * dt)
+  local invBins = 1 / (binsN - 1)
   for c = 1, maxBoxes do
     local cap = capPool[c]
     if cap.visible then
       local bins = cap.bins
       local seed = cap.seed
+      -- Gentle low-frequency wind-sculpted swell (2-3 broad drifts across a bar) with neat edge taper.
       for k = 1, binsN do
-        local wave = 0.72 + 0.28 * sin(k * 0.68 + seed)
+        local u = (k - 1) * invBins
+        local swell = 0.78 + 0.16 * sin(u * 7.22566 + seed) + 0.08 * sin(u * 13.19468 + seed * 1.7)
         local edgeTaper = (k == 1 or k == binsN) and 0.68 or ((k == 2 or k == binsN - 1) and 0.88 or 1.0)
-        local h = bins[k] + dustBase * wave * edgeTaper - melt
+        local h = bins[k] + dustBase * swell * edgeTaper - melt
         if h < 0 then h = 0 elseif h > maxPileH then h = maxPileH end
-        tmpBins[k] = h
+        bins[k] = h
+      end
+      -- Two-pass smoothing across adjacent bins for silky, continuous drift contours.
+      for k = 1, binsN do
+        local leftH = k > 1 and bins[k - 1] or bins[k] * 0.82
+        local rightH = k < binsN and bins[k + 1] or bins[k] * 0.82
+        local avg = (leftH + rightH) * 0.5
+        tmpBins[k] = bins[k] + (avg - bins[k]) * diffK
       end
       for k = 1, binsN do
-        local leftH = k > 1 and tmpBins[k - 1] or tmpBins[k] * 0.85
-        local rightH = k < binsN and tmpBins[k + 1] or tmpBins[k] * 0.85
+        local leftH = k > 1 and tmpBins[k - 1] or tmpBins[k] * 0.82
+        local rightH = k < binsN and tmpBins[k + 1] or tmpBins[k] * 0.82
         local avg = (leftH + rightH) * 0.5
         bins[k] = tmpBins[k] + (avg - tmpBins[k]) * diffK
       end
@@ -1570,6 +1837,35 @@ function Weather.Stats()
     for d = 1, CFG.MAX_DRIPS do if D.active[d] then drips = drips + 1 end end
   end
   return S.activeEffect, amb, burst, snow, drips
+end
+
+-- Prints active weather mode and every currently active weather box ID and screen bounds for /gdebug weather.
+function Weather.DebugPrint(sayFn)
+  local say = type(sayFn) == "function" and sayFn or function(s)
+    local chat = DEFAULT_CHAT_FRAME
+    if chat and chat.AddMessage then pcall(chat.AddMessage, chat, s) else print(s) end
+  end
+  local db = Weather.EnsureDB()
+  local count = 0
+  if S.built then
+    for c = 1, CFG.MAX_BOXES do
+      if capPool[c].visible and capPool[c].boxId then count = count + 1 end
+    end
+  end
+  say(string.format("  weather: mode=%s active=%s intensity=%d%% pauseCombat=%s gameUI=%s activeBoxes=%d",
+    db.mode, S.activeEffect, floor(db.intensity * 100 + 0.5),
+    db.pauseCombat and "on" or "off", db.includeGameUI and "on" or "off", count))
+  if count == 0 then
+    say("  boxes: none")
+    return
+  end
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.visible and cap.boxId then
+      say(string.format("  box: %s (%.0f..%.0f, T=%.0f, w=%.0f, snow=%.1f)",
+        cap.boxId, cap.left, cap.right, cap.top, cap.right - cap.left, cap.total))
+    end
+  end
 end
 
 -- Registers zone and combat events to update automatic ambient weather safely (never COMBAT_LOG_EVENT_UNFILTERED).

@@ -111,7 +111,7 @@ local function DebugStatus()
     tostring(ns.version), ns.IsOpen and ns.IsOpen() and "open" or "closed", saved, clients, Kit.Linked() and "on" or "off", wInfo)
 end
 
--- Detailed chat breakdown for /gdebug creator.
+-- Detailed chat breakdown for /gdebug creator and /gdebug weather.
 local function DebugDetail()
   local names, themes = {}, {}
   ns.EachClient(function(c) names[#names + 1] = c.title or c.id end)
@@ -126,12 +126,13 @@ local function DebugDetail()
   say("|cffd9bf4d[Grand Creator Kit]|r " .. DebugStatus())
   say("  clients: " .. (#names > 0 and table.concat(names, ", ") or "none")
     .. " | saved: " .. (#themes > 0 and table.concat(themes, ", ") or "none"))
+  if ns.Weather and ns.Weather.DebugPrint then ns.Weather.DebugPrint(say) end
 end
 
 Kit.RegisterDebug("creator", {
   title = "Grand Creator Kit",
   order = 60,
-  aliases = { "cre", "gcre", "kit" },
+  aliases = { "cre", "gcre", "kit", "weather" },
   status = DebugStatus,
   detail = DebugDetail,
 })
