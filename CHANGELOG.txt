@@ -1,5 +1,7 @@
 Grand Creator Kit changelog
 
+Unreleased
+
 0.1.0
 - First version. Makes, edits, renames, imports and exports themes for Grand Compass HUD, Grand Navigator, Grand Notifier and Grand Radar.
 - Copies the themes you saved in Grand Compass HUD. Theme codes from Grand Compass HUD can be imported.

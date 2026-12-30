@@ -4,8 +4,8 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 
 ## Status
 
-- 0.1.0 prep done: unused `ns.Say` removed from `Core.lua`, `Radar Colors` page `needs` index fixed in `Window.lua`, `README.md` addon counts updated, offline checks and `publish.ps1 GrandCreatorKit 0.1.0 -DryRun` pass, `CF_API_TOKEN` is set on GitHub, TOC has `Version: 0.1.0` and `X-Curse-Project-ID: 1917629`, and `.github/workflows/release.yml` + `.pkgmeta` are in place. No tag or release yet.
-- **Next:** release `v0.1.0` via `..\publish.ps1 GrandCreatorKit 0.1.0` before, or together with, the next version of the other four Grand addons (their pickers point to it for making themes).
+- `v0.1.0` tagged and published (GitHub Release + CurseForge project `1917629`, under initial review). Repo is now on dev `0.1.1` (`## Version: 0.1.1`, `ns.version = "0.1.1"`) with an `Unreleased` section in `CHANGELOG.txt`.
+- **Next:** none — waiting on in-game testing and initial CurseForge review (optional `1.0.0` bump later).
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
