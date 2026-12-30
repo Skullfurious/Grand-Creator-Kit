@@ -2,6 +2,7 @@ Grand Creator Kit changelog
 
 Unreleased
 - Shared Grand Minimap Button: one movable, theme-colored button on the minimap with a hover/click tray that opens settings for every installed Grand addon (or opens Grand Creator Kit directly when installed alone). Drag to move around the minimap, right-click to hide, or toggle Grand Minimap Button in the window (synced across all Grand addons).
+- Added Grand Spotlight to the addon list and theme controls.
 
 0.1.0
 - First version. Makes, edits, renames, imports and exports themes for Grand Compass HUD, Grand Navigator, Grand Notifier and Grand Radar.

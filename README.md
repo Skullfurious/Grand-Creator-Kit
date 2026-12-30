@@ -2,7 +2,7 @@
 
 **The theme maker for the Grand addons on World of Warcraft Forever (`1.60.1 / 1.60.2`, Interface `16001`).**
 
-Grand Creator Kit makes themes for **Grand Compass HUD**, **Grand Navigator**, **Grand Notifier** and **Grand Radar**. Each of those has a theme picker and the same 24 built-in themes. This addon is where you make your own. The others work without it.
+Grand Creator Kit makes themes for **Grand Compass HUD**, **Grand Navigator**, **Grand Notifier**, **Grand Radar** and **Grand Spotlight**. Each of those has a theme picker and the same 24 built-in themes. This addon is where you make your own. The others work without it.
 
 ---
 
@@ -35,7 +35,7 @@ Grand Creator Kit makes themes for **Grand Compass HUD**, **Grand Navigator**, *
 
 | Page | Used by |
 |---|---|
-| General: colors, background opacity, font, flat text | All four addons |
+| General: colors, background opacity, font, flat text | All five addons |
 | Compass Layout, Compass Colors | Grand Compass HUD |
 | Radar Colors | Grand Radar |
 
@@ -67,6 +67,6 @@ A page for an addon you do not have says so. Its settings are saved all the same
 
 ## Status
 
-Version `0.1.0` (early release). Tested against an offline Lua harness with all five addons loaded; in-game validation is ongoing.
+Version `0.1.0` (early release). Tested against an offline Lua harness with all six addons loaded; in-game validation is ongoing.
 
 License: GPL-3.0-or-later.

@@ -3,7 +3,7 @@ local _, ns = ...
 -- The window: themes at the left, their settings in the middle, a picture and the addons that use them at the right.
 local L, LocKey, Kit, Draft, W = ns.L, ns.LocKey, ns.ThemeKit, ns.Draft, ns.W
 local format = string.format
-local WIDTH, HEIGHT = 960, 660
+local WIDTH, HEIGHT = 960, 684
 local window
 
 local function Plain(v) return format("%d", v + 0.5) end

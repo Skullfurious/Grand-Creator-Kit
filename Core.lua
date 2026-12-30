@@ -14,6 +14,7 @@ ns.ADDONS = {
   { id = "GrandNavigator", title = "Grand Navigator" },
   { id = "GrandNotifier", title = "Grand Notifier" },
   { id = "GrandRadar", title = "Grand Radar" },
+  { id = "GrandSpotlight", title = "Grand Spotlight" },
 }
 
 local clients = {} -- id -> what the addon passed to Register
