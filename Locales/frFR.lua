@@ -226,4 +226,19 @@ L["Drag to move | Right-click to hide"] = "Glisser : déplacer | Clic droit : ma
 L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Bouton Grand de minicarte masqué. Réactivez « %s » dans les réglages de n'importe quel addon Grand."
 L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "Affiche un bouton commun sur la minicarte pour ouvrir les réglages de chaque addon Grand. Survolez-le pour choisir un addon, glissez-le pour le déplacer ou faites un clic droit pour le masquer. Cette option est commune à tous les addons Grand."
 
+L["Effects"] = "Effets"
+L["Scanlines"] = "Lignes de balayage"
+L["Draws subtle horizontal scanlines over themed panels, bars, alerts and tooltips."] = "Trace de fines lignes de balayage horizontales sur les panneaux, barres, alertes et infobulles thématiques."
+L["Corner Ornaments"] = "Ornements d'angle"
+L["Draws decorative corner brackets inside themed tooltips, alerts and windows."] = "Trace des équerres décoratives dans les coins des infobulles, alertes et fenêtres thématiques."
+L["Scanline Opacity"] = "Opacité des lignes de balayage"
+L["How visible the scanlines are. 0% hides them completely."] = "Visibilité des lignes de balayage. 0% les masque complètement."
+L["Scanline Spacing"] = "Espacement des lignes de balayage"
+L["Distance between horizontal scanlines, in pixels."] = "Distance entre les lignes de balayage horizontales, en pixels."
+L["Scanline Color"] = "Couleur des lignes de balayage"
+L["Tint of the horizontal scanlines. Automatic uses black on dark backgrounds and soft grey on light ones."] = "Teinte des lignes de balayage horizontales. Automatique utilise du noir sur fond sombre et un gris doux sur fond clair."
+L["Overlay Map"] = "Carte superposée"
+L["Overlay Map Scanlines"] = "Lignes de balayage de la carte superposée"
+L["Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch."] = "Trace des lignes de balayage horizontales sur la carte superposée en direct de Grand Radar, indépendamment de l'option générale."
+
 ns.RegisterLocale("frFR", "Français", L)

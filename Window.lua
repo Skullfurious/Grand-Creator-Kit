@@ -172,6 +172,19 @@ local function GeneralPage(page)
   W.Tip(font, "Font", "The font of the compass, the alerts and the search box. The list holds the game's own fonts and those other addons register with LibSharedMedia.")
   W.Tip(W.Check(page, "Flat Text (No Shadow)", 0, y - 58, function() return Draft.theme.flat == true end, function(v) Draft.Set("flat", v or nil) end, MW),
     "Flat Text (No Shadow)", "Draws alerts without a shadow behind the text. Suits dark text on a light background.")
+  y = y - 88
+  W.Header(page, "Effects", 0, y, MW)
+  y = y - 30
+  W.Tip(W.Check(page, "Scanlines", 0, y, Draft.Scanlines, Draft.SetScanlines, MW / 2),
+    "Scanlines", "Draws subtle horizontal scanlines over themed panels, bars, alerts and tooltips.")
+  W.Tip(W.Check(page, "Corner Ornaments", MW / 2, y, Draft.CornerOrnaments, Draft.SetCornerOrnaments, MW / 2),
+    "Corner Ornaments", "Draws decorative corner brackets inside themed tooltips, alerts and windows.")
+  W.Tip(W.Slider(page, "Scanline Opacity", 0, y - 24, MW, ns.GENERAL_RANGES.scanlineAlpha, Draft.ScanlineAlpha, Draft.SetScanlineAlpha, Percent, 100),
+    "Scanline Opacity", "How visible the scanlines are. 0% hides them completely.")
+  W.Tip(W.Slider(page, "Scanline Spacing", 0, y - 48, MW, ns.GENERAL_RANGES.scanlineSpacing, Draft.ScanlineSpacing, Draft.SetScanlineSpacing, Plain, 1),
+    "Scanline Spacing", "Distance between horizontal scanlines, in pixels.")
+  W.Tip(W.Color(page, "Scanline Color", 0, y - 74, MW, Draft.ScanlineColor, Draft.SetScanlineColor, Draft.OwnScanlineColor),
+    "Scanline Color", "Tint of the horizontal scanlines. Automatic uses black on dark backgrounds and soft grey on light ones.")
 end
 
 local BAR_SLIDERS = {
@@ -323,6 +336,10 @@ local function RadarPage(page)
       function() return Draft.OwnRadar(role) end)
     W.Tip(b, c[2], "How see-through each layer is stays a setting of Grand Radar.")
   end
+  local y = -54 - #RADAR_COLORS * 24 - 16
+  W.Header(page, "Overlay Map", 0, y, MW)
+  W.Tip(W.Check(page, "Overlay Map Scanlines", 0, y - 30, Draft.RadarScanlines, Draft.SetRadarScanlines, MW),
+    "Overlay Map Scanlines", "Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch.")
 end
 
 -- needs: the addon a page is for.
@@ -462,6 +479,11 @@ local function Build()
     status:SetText(DraftLabel())
     save:SetEnabled(Draft.changed)
     undo:SetEnabled(Draft.changed and Draft.id ~= Kit.LIVE)
+    if Draft.theme then
+      local flat = Kit.Flat(Draft.theme)
+      Kit.ApplyScanlines(f, flat, { inset = 1, height = HEIGHT, layer = "BACKGROUND", sublevel = 0, alphaScale = 0.50 })
+      Kit.ApplyCornerOrnaments(f, flat, { size = 12, thickness = 1.5, inset = 4, alpha = 0.75 })
+    end
   end)
 
   f:SetScript("OnShow", Draft.Notify)

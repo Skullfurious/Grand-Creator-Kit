@@ -226,4 +226,19 @@ L["Drag to move | Right-click to hide"] = "Ziehen: verschieben | Rechtsklick: au
 L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Grand-Minikartenbutton ausgeblendet. Aktiviere \"%s\" in den Einstellungen eines beliebigen Grand-Addons wieder."
 L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "Zeigt einen gemeinsamen Minikartenbutton für die Einstellungen aller Grand-Addons. Zum Auswählen darauf zeigen, zum Verschieben ziehen oder zum Ausblenden rechtsklicken. Dieser Schalter gilt für alle Grand-Addons gemeinsam."
 
+L["Effects"] = "Effekte"
+L["Scanlines"] = "Scanlinien"
+L["Draws subtle horizontal scanlines over themed panels, bars, alerts and tooltips."] = "Zeichnet dezente waagerechte Scanlinien über gestaltete Fenster, Leisten, Hinweise und Tooltips."
+L["Corner Ornaments"] = "Eckverzierungen"
+L["Draws decorative corner brackets inside themed tooltips, alerts and windows."] = "Zeichnet dekorative Eckklammern in gestalteten Tooltips, Hinweisen und Fenstern."
+L["Scanline Opacity"] = "Scanlinien-Deckkraft"
+L["How visible the scanlines are. 0% hides them completely."] = "Wie deutlich die Scanlinien sichtbar sind. 0% blendet sie vollständig aus."
+L["Scanline Spacing"] = "Scanlinien-Abstand"
+L["Distance between horizontal scanlines, in pixels."] = "Abstand zwischen den waagerechten Scanlinien, in Pixeln."
+L["Scanline Color"] = "Scanlinien-Farbe"
+L["Tint of the horizontal scanlines. Automatic uses black on dark backgrounds and soft grey on light ones."] = "Farbton der waagerechten Scanlinien. Automatisch verwendet Schwarz auf dunklen und sanftes Grau auf hellen Hintergründen."
+L["Overlay Map"] = "Overlay-Karte"
+L["Overlay Map Scanlines"] = "Scanlinien auf der Overlay-Karte"
+L["Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch."] = "Zeichnet waagerechte Scanlinien über die Live-Overlay-Karte von Grand Radar, unabhängig vom allgemeinen Scanlinien-Schalter."
+
 ns.RegisterLocale("deDE", "Deutsch", L)

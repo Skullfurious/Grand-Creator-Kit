@@ -100,6 +100,65 @@ function Draft.Set(key, v)
   Draft.Notify()
 end
 
+-- Whether shared horizontal scanlines are enabled on the draft theme.
+function Draft.Scanlines() return Draft.theme.scanlines ~= false end
+
+-- Enables or disables shared horizontal scanlines on the draft theme.
+function Draft.SetScanlines(on)
+  Draft.theme.scanlines = on and nil or false
+  Draft.changed = true
+  Draft.Notify()
+end
+
+-- Opacity (0 to 1) of shared horizontal scanlines on the draft theme.
+function Draft.ScanlineAlpha()
+  return type(Draft.theme.scanlineAlpha) == "number" and Draft.theme.scanlineAlpha or Kit.SCANLINE_DEFAULTS.alpha
+end
+
+-- Sets the opacity (0 to 1) of shared horizontal scanlines on the draft theme.
+function Draft.SetScanlineAlpha(v)
+  Draft.theme.scanlineAlpha = v
+  Draft.changed = true
+  Draft.Notify()
+end
+
+-- Pixel spacing (2 to 16) between shared horizontal scanlines on the draft theme.
+function Draft.ScanlineSpacing()
+  return type(Draft.theme.scanlineSpacing) == "number" and Draft.theme.scanlineSpacing or Kit.SCANLINE_DEFAULTS.spacing
+end
+
+-- Sets the pixel spacing (2 to 16) between shared horizontal scanlines on the draft theme.
+function Draft.SetScanlineSpacing(v)
+  Draft.theme.scanlineSpacing = math.floor(v + 0.5)
+  Draft.changed = true
+  Draft.Notify()
+end
+
+-- Active scanline RGB color (custom or automatic dark/light tint from background).
+function Draft.ScanlineColor()
+  return Draft.theme.scanlineColor or Kit.ScanlineDefaultColor(Draft.theme.bg)
+end
+
+-- True when the draft theme overrides the automatic scanline tint.
+function Draft.OwnScanlineColor() return Draft.theme.scanlineColor ~= nil end
+
+-- Sets a custom scanline RGB color, or nil to follow the automatic tint again.
+function Draft.SetScanlineColor(c)
+  Draft.theme.scanlineColor = c and { c[1], c[2], c[3] } or nil
+  Draft.changed = true
+  Draft.Notify()
+end
+
+-- Whether decorative corner bracket ornaments are enabled on the draft theme.
+function Draft.CornerOrnaments() return Draft.theme.cornerOrnaments ~= false end
+
+-- Enables or disables decorative corner bracket ornaments on the draft theme.
+function Draft.SetCornerOrnaments(on)
+  Draft.theme.cornerOrnaments = on and nil or false
+  Draft.changed = true
+  Draft.Notify()
+end
+
 function Draft.SetFont(name, path)
   if path == "" or path == STANDARD_TEXT_FONT then name, path = nil, nil end
   Draft.theme.fontName, Draft.theme.fontPath = name, path
@@ -138,6 +197,27 @@ function Draft.SetRadar(role, c)
   t.radar = t.radar or {}
   t.radar[role] = c and { c[1], c[2], c[3] } or nil
   if not next(t.radar) then t.radar = nil end
+  Draft.changed = true
+  Draft.Notify()
+end
+
+-- Whether scanlines are enabled on the live Grand Radar overlay map (independent of general scanlines).
+function Draft.RadarScanlines()
+  return not (Draft.theme.radar ~= nil and Draft.theme.radar.scanlines == false)
+end
+
+-- Enables or disables scanlines on the live Grand Radar overlay map.
+function Draft.SetRadarScanlines(on)
+  local t = Draft.theme
+  if on then
+    if t.radar then
+      t.radar.scanlines = nil
+      if not next(t.radar) then t.radar = nil end
+    end
+  else
+    t.radar = t.radar or {}
+    t.radar.scanlines = false
+  end
   Draft.changed = true
   Draft.Notify()
 end

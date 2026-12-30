@@ -226,4 +226,19 @@ L["Drag to move | Right-click to hide"] = "Arrastrar: mover | Clic derecho: ocul
 L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Botón Grand del minimapa oculto. Vuelve a activar \"%s\" en los ajustes de cualquier addon Grand."
 L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "Muestra un botón común en el minimapa para abrir los ajustes de cada addon Grand. Pasa el ratón para elegir uno, arrastra para moverlo o haz clic derecho para ocultarlo. Este interruptor es común a todos los addons Grand."
 
+L["Effects"] = "Efectos"
+L["Scanlines"] = "Líneas de barrido"
+L["Draws subtle horizontal scanlines over themed panels, bars, alerts and tooltips."] = "Dibuja sutiles líneas horizontales de barrido sobre paneles, barras, alertas y descripciones con tema."
+L["Corner Ornaments"] = "Adornos de esquina"
+L["Draws decorative corner brackets inside themed tooltips, alerts and windows."] = "Dibuja escuadras decorativas en las esquinas de descripciones, alertas y ventanas con tema."
+L["Scanline Opacity"] = "Opacidad de líneas de barrido"
+L["How visible the scanlines are. 0% hides them completely."] = "Qué tan visibles son las líneas de barrido. 0% las oculta por completo."
+L["Scanline Spacing"] = "Espaciado de líneas de barrido"
+L["Distance between horizontal scanlines, in pixels."] = "Distancia entre las líneas horizontales de barrido, en píxeles."
+L["Scanline Color"] = "Color de líneas de barrido"
+L["Tint of the horizontal scanlines. Automatic uses black on dark backgrounds and soft grey on light ones."] = "Tinte de las líneas horizontales de barrido. Automático usa negro en fondos oscuros y gris suave en fondos claros."
+L["Overlay Map"] = "Mapa superpuesto"
+L["Overlay Map Scanlines"] = "Líneas de barrido en el mapa superpuesto"
+L["Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch."] = "Dibuja líneas horizontales de barrido sobre el mapa superpuesto en vivo de Grand Radar, de forma independiente del interruptor general."
+
 ns.RegisterLocale("esES", "Español", L)

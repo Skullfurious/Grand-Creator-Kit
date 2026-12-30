@@ -226,4 +226,19 @@ L["Drag to move | Right-click to hide"] = "Arrastar: mover | Botão direito: ocu
 L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Botão Grand do minimapa oculto. Reative \"%s\" nas configurações de qualquer addon Grand."
 L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "Mostra um botão compartilhado no minimapa para abrir as configurações de todos os addons Grand. Passe o mouse para escolher um addon, arraste para mover ou clique com o botão direito para ocultar. Esta opção é compartilhada entre todos os addons Grand."
 
+L["Effects"] = "Efeitos"
+L["Scanlines"] = "Linhas de varredura"
+L["Draws subtle horizontal scanlines over themed panels, bars, alerts and tooltips."] = "Desenha sutis linhas horizontais de varredura sobre painéis, barras, alertas e dicas com tema."
+L["Corner Ornaments"] = "Ornamentos de canto"
+L["Draws decorative corner brackets inside themed tooltips, alerts and windows."] = "Desenha cantoneiras decorativas dentro de dicas, alertas e janelas com tema."
+L["Scanline Opacity"] = "Opacidade das linhas de varredura"
+L["How visible the scanlines are. 0% hides them completely."] = "Quão visíveis são as linhas de varredura. 0% oculta-as completamente."
+L["Scanline Spacing"] = "Espaçamento das linhas de varredura"
+L["Distance between horizontal scanlines, in pixels."] = "Distância entre as linhas horizontais de varredura, em pixels."
+L["Scanline Color"] = "Cor das linhas de varredura"
+L["Tint of the horizontal scanlines. Automatic uses black on dark backgrounds and soft grey on light ones."] = "Tom das linhas horizontais de varredura. Automático usa preto em fundos escuros e cinza suave em fundos claros."
+L["Overlay Map"] = "Mapa sobreposto"
+L["Overlay Map Scanlines"] = "Linhas de varredura do mapa sobreposto"
+L["Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch."] = "Desenha linhas horizontais de varredura sobre o mapa sobreposto ao vivo do Grand Radar, independentemente da opção geral."
+
 ns.RegisterLocale("ptBR", "Português (Brasil)", L)

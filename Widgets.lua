@@ -324,7 +324,14 @@ function W.Ask(o)
   f.edit:SetShown(o.edit and true or false)
   f.edit:SetMaxLetters(o.max or 24) -- before the text: theme codes are long
   f.edit:SetText(o.default or "")
-  f:SetSize(320, 62 + f.text:GetStringHeight() + (o.edit and 60 or 0))
+  local h = 62 + f.text:GetStringHeight() + (o.edit and 60 or 0)
+  f:SetSize(320, h)
+  local Kit = ns.ThemeKit
+  if Kit then
+    local flat = (ns.Draft and ns.Draft.theme) and Kit.Flat(ns.Draft.theme) or Kit.Flat(Kit.Faction())
+    Kit.ApplyScanlines(f, flat, { inset = 1, height = h, layer = "BACKGROUND", sublevel = 0, alphaScale = 0.55 })
+    Kit.ApplyCornerOrnaments(f, flat, { size = 10, thickness = 1.5, inset = 4, alpha = 0.75 })
+  end
   f:Show()
   if o.edit then f.edit:SetFocus(); f.edit:HighlightText() end
   return f

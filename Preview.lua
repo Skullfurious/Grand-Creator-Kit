@@ -46,8 +46,8 @@ local function BuildBar(f, W, y)
   local back = Many(4, bar, "BACKGROUND")
   local fill, waves = {}, {}
   for side = 1, 2 do
-    fill[side] = Many(SLICES * 3, bar, "BACKGROUND", 1)
-    waves[side] = Many(WAVES, bar, "BACKGROUND", 2)
+    fill[side] = Many(SLICES * 3, bar, "BACKGROUND", 2)
+    waves[side] = Many(WAVES, bar, "BACKGROUND", 3)
   end
   local edges, ticks, notch = Many(6, bar, "ARTWORK"), Many(73, bar, "ARTWORK"), Many(7, bar, "OVERLAY")
   local marker = Tex(bar, "OVERLAY")
@@ -126,7 +126,7 @@ local function BuildBar(f, W, y)
     end
   end
 
-  local function PaintBar(C, Font)
+  local function PaintBar(C, Font, flat)
     local H = C("height")
     bar:SetHeight(H)
     local half, F = W / 2, C("fadeEdges") and max(0.02, min(1, C("fadeAmount"))) or 0
@@ -142,6 +142,7 @@ local function BuildBar(f, W, y)
     Across(back[2], mid, mid[4] * op, center, center[4] * op); Box(back[2], 1, true, fw, half, 0, H)
     Across(back[3], center, center[4] * op, mid, mid[4] * op); Box(back[3], 2, true, fw, half, 0, H)
     Across(back[4], mid, mid[4] * op, edge, F > 0 and 0 or edge[4] * op); Box(back[4], 2, true, 0, fw, 0, H)
+    Kit.ApplyScanlines(bar, flat, { inset = 0, height = H, layer = "BACKGROUND", sublevel = 1, alphaScale = center[4] * op })
     PaintFill(C, H, fw)
 
     Hide(edges)
@@ -260,14 +261,16 @@ local function BuildTip(f, y)
   local rows = {}
   for i = 1, 3 do rows[i] = { text("TOPLEFT", PAD, -50 - (i - 1) * 15), text("TOPRIGHT", -PAD, -50 - (i - 1) * 15, "RIGHT") } end
 
-  local function PaintTip(C, Font, settings)
+  local function PaintTip(C, Font, settings, flat)
     t:SetShown(C("xpBar"))
     local K = Kit.TipColors(settings)
     local bg = C("bgMode") == "solid" and C("bgSolid") or C("bgCenter")
     Paint(back, K.bg, max(0.88, min(1, bg[4] * C("bgOpacity"))))
+    Kit.ApplyScanlines(t, flat, { height = 107, insetX = 2, insetY = 1, layer = "BACKGROUND", sublevel = 2 })
     for _, line in ipairs(lines) do Paint(line, K.edge, 0.9) end
     glow:SetVertexColor(K.accent[1], K.accent[2], K.accent[3], 0.5)
-    for _, tex in ipairs(corners) do tex:SetVertexColor(K.accent[1], K.accent[2], K.accent[3], 0.8) end
+    local showCorners = flat.cornerOrnaments ~= false
+    for _, tex in ipairs(corners) do tex:SetShown(showCorners); tex:SetVertexColor(K.accent[1], K.accent[2], K.accent[3], 0.8) end
     for _, tex in ipairs({ ring, star }) do tex:SetVertexColor(K.accent[1], K.accent[2], K.accent[3], 0.9) end
     local size = min(C("fontSize"), 18) -- larger letters would not fit the picture
     Font(title, size + 2, ""); title:SetText(string.format(L["Level %d"], 24)); title:SetTextColor(K.title[1], K.title[2], K.title[3])
@@ -306,6 +309,8 @@ local function BuildAlert(f, W, y)
   local body = a:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); body:SetPoint("TOPLEFT", 10, -25)
   return function(flat, Font)
     Paint(plate, flat.bg, flat.alpha or 0.9)
+    Kit.ApplyScanlines(a, flat, { height = 44, inset = 1, layer = "BACKGROUND", sublevel = 1 })
+    Kit.ApplyCornerOrnaments(a, flat, { size = 8, thickness = 1.5, inset = 3, alpha = 0.85 })
     for _, line in ipairs(lines) do Paint(line, flat.edge or flat.accent, 0.9) end
     Font(title, 13, ""); Font(body, 11, "")
     title:SetText(L["An Alert"]); body:SetText(L["Text in this theme"])
@@ -339,6 +344,8 @@ local function BuildMap(f, w, y)
   return function(flat)
     local r = Kit.RadarColors(flat)
     Paint(back, r.backdrop, 0.55); Paint(ground, r.fill, 0.7)
+    Kit.ApplyScanlines(map, flat, { enabled = flat.radarScanlines, height = 70, inset = 1, layer = "BACKGROUND", sublevel = 2 })
+    Kit.ApplyCornerOrnaments(map, flat, { size = 8, thickness = 1.5, inset = 3, alpha = 0.80 })
     for _, l in ipairs(lines) do Paint(l[1], r[l[2]], 1) end
     for _, d in ipairs(dots) do Paint(d[1], r[d[2]], 1) end
   end
@@ -365,8 +372,8 @@ function ns.BuildPreview(parent, x, y, width)
       return Kit.COMPASS[key]
     end
     if settings.bgMode == nil then settings.bgMode = Kit.COMPASS.bgMode end
-    PaintBar(C, Font); Ripple(time)
-    PaintTip(C, Font, settings)
+    PaintBar(C, Font, flat); Ripple(time)
+    PaintTip(C, Font, settings, flat)
     PaintAlert(flat, Font)
     PaintMap(flat)
   end)

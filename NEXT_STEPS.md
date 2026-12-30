@@ -2,7 +2,7 @@
 
 Ordered. The item being worked on is under "Next" in `AGENTS.md`; when it is done, move the first one here up.
 
-None right now.
+- Dynamic metallic floral flourishes and decorative border system: toggleable, separately colorable metallic accents with sharp separators and looping border bases adaptable to any frame size, potentially paired with an offline generator tool to export tiled or nine-slice metallic TGA elements.
 
 ## To test in game (maintainer)
 

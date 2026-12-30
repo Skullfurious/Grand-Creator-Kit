@@ -5,6 +5,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.0` tagged and published (GitHub Release + CurseForge project `1917629`, under initial review). Repo is now on dev `0.1.1` (`## Version: 0.1.1`, `ns.version = "0.1.1"`) with an `Unreleased` section in `CHANGELOG.txt`.
+- Latest: added tweakable Scanlines (enable, opacity, spacing, color), toggleable Corner Ornaments, and independent Radar Overlay Map Scanlines controls, live preview support, and theme code sanitization/round-trip.
 - **Next:** none — waiting on in-game testing and initial CurseForge review (optional `1.0.0` bump later).
 - Backlog: `NEXT_STEPS.md`.
 

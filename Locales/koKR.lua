@@ -226,4 +226,19 @@ L["Drag to move | Right-click to hide"] = "드래그: 이동 | 오른쪽 클릭:
 L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Grand 미니맵 버튼이 숨겨졌습니다. 아무 Grand 애드온의 설정에서 \"%s\"을(를) 다시 켜십시오."
 L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "모든 Grand 애드온의 설정을 여는 공용 미니맵 버튼을 하나 표시합니다. 마우스를 올려 애드온을 고르고, 드래그하여 이동하거나, 오른쪽 클릭으로 숨길 수 있습니다. 이 스위치는 모든 Grand 애드온에 공용입니다."
 
+L["Effects"] = "효과"
+L["Scanlines"] = "주사선"
+L["Draws subtle horizontal scanlines over themed panels, bars, alerts and tooltips."] = "테마가 적용된 패널, 바, 알림, 툴팁 위에 은은한 가로 주사선을 그립니다."
+L["Corner Ornaments"] = "모서리 장식"
+L["Draws decorative corner brackets inside themed tooltips, alerts and windows."] = "테마가 적용된 툴팁, 알림, 창 안쪽에 장식용 모서리 브래킷을 그립니다."
+L["Scanline Opacity"] = "주사선 불투명도"
+L["How visible the scanlines are. 0% hides them completely."] = "주사선이 얼마나 선명하게 보이는지 정합니다. 0%면 완전히 숨깁니다."
+L["Scanline Spacing"] = "주사선 간격"
+L["Distance between horizontal scanlines, in pixels."] = "가로 주사선 사이의 간격(픽셀)입니다."
+L["Scanline Color"] = "주사선 색상"
+L["Tint of the horizontal scanlines. Automatic uses black on dark backgrounds and soft grey on light ones."] = "가로 주사선의 색상입니다. 자동은 어두운 배경에 검은색, 밝은 배경에 연한 회색을 사용합니다."
+L["Overlay Map"] = "오버레이 지도"
+L["Overlay Map Scanlines"] = "오버레이 지도 주사선"
+L["Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch."] = "일반 주사선 스위치와 별개로 Grand Radar 실시간 오버레이 지도 위에 가로 주사선을 그립니다."
+
 ns.RegisterLocale("koKR", "한국어", L)

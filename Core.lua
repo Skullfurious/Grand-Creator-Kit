@@ -203,6 +203,10 @@ end
 
 -- What a theme may hold ------------------------------------------------------------------------------------------
 
+-- The general theme numbers a theme can set: lowest, highest and step.
+ns.GENERAL_RANGES = {
+  scanlineAlpha = { 0, 1, 0.05 }, scanlineSpacing = { 2, 16, 1 },
+}
 -- The Grand Compass HUD numbers a theme can set: lowest, highest and step.
 ns.RANGES = {
   bgOpacity = { 0, 1, 0.05 }, height = { 20, 80, 1 }, span = { 60, 360, 10 }, fontSize = { 8, 24, 1 }, fadeAmount = { 0.05, 1, 0.05 },
@@ -234,9 +238,15 @@ function ns.Clean(theme)
     out[k] = CleanColor(theme[k])
     if not out[k] then return nil end
   end
-  for _, k in ipairs({ "marker", "icon", "edge" }) do out[k] = CleanColor(theme[k]) end
+  for _, k in ipairs({ "marker", "icon", "edge", "scanlineColor" }) do out[k] = CleanColor(theme[k]) end
   if type(theme.alpha) == "number" then out.alpha = clamp(theme.alpha, 0, 1) end
   if theme.flat == true then out.flat = true end
+  if type(theme.scanlines) == "boolean" then out.scanlines = theme.scanlines end
+  if type(theme.scanlineAlpha) == "number" then out.scanlineAlpha = clamp(theme.scanlineAlpha, ns.GENERAL_RANGES.scanlineAlpha[1], ns.GENERAL_RANGES.scanlineAlpha[2]) end
+  if type(theme.scanlineSpacing) == "number" then
+    out.scanlineSpacing = floor(clamp(theme.scanlineSpacing, ns.GENERAL_RANGES.scanlineSpacing[1], ns.GENERAL_RANGES.scanlineSpacing[2]) + 0.5)
+  end
+  if type(theme.cornerOrnaments) == "boolean" then out.cornerOrnaments = theme.cornerOrnaments end
   local own = {}
   for k, v in pairs(type(theme.compass) == "table" and theme.compass or {}) do
     local default, range, choices = Kit.COMPASS[k], ns.RANGES[k], ns.CHOICES[k]
@@ -250,6 +260,7 @@ function ns.Clean(theme)
   if next(own) then out.compass = own end
   local radar = {}
   for _, k in ipairs(Kit.RADAR) do radar[k] = CleanColor(type(theme.radar) == "table" and theme.radar[k]) end
+  if type(theme.radar) == "table" and type(theme.radar.scanlines) == "boolean" then radar.scanlines = theme.radar.scanlines end
   if next(radar) then out.radar = radar end
   return out
 end

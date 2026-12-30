@@ -226,4 +226,19 @@ L["Drag to move | Right-click to hide"] = "Перетащить: сдвинут�
 L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Общая кнопка у миникарты скрыта. Включите «%s» снова в настройках любого аддона Grand."
 L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "Показывает одну общую кнопку у миникарты для открытия настроек всех аддонов Grand. Наведите курсор для выбора аддона, перетащите для перемещения или нажмите ПКМ, чтобы скрыть. Переключатель общий для всех аддонов Grand."
 
+L["Effects"] = "Эффекты"
+L["Scanlines"] = "Строки развёртки"
+L["Draws subtle horizontal scanlines over themed panels, bars, alerts and tooltips."] = "Рисует тонкие горизонтальные строки развёртки поверх панелей, полос, уведомлений и подсказок с темой."
+L["Corner Ornaments"] = "Угловые орнаменты"
+L["Draws decorative corner brackets inside themed tooltips, alerts and windows."] = "Рисует декоративные уголки внутри подсказок, уведомлений и окон с темой."
+L["Scanline Opacity"] = "Непрозрачность строк развёртки"
+L["How visible the scanlines are. 0% hides them completely."] = "Насколько заметны строки развёртки. 0% полностью скрывает их."
+L["Scanline Spacing"] = "Шаг строк развёртки"
+L["Distance between horizontal scanlines, in pixels."] = "Расстояние между горизонтальными строками развёртки в пикселях."
+L["Scanline Color"] = "Цвет строк развёртки"
+L["Tint of the horizontal scanlines. Automatic uses black on dark backgrounds and soft grey on light ones."] = "Оттенок горизонтальных строк развёртки. Автоматически используется чёрный на тёмном фоне и мягкий серый на светлом."
+L["Overlay Map"] = "Наложенная карта"
+L["Overlay Map Scanlines"] = "Строки развёртки наложенной карты"
+L["Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch."] = "Рисует горизонтальные строки развёртки поверх наложенной карты Grand Radar независимо от общего переключателя."
+
 ns.RegisterLocale("ruRU", "Русский", L)

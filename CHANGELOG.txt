@@ -1,6 +1,7 @@
 Grand Creator Kit changelog
 
 Unreleased
+- Theme Scanlines and Corner Ornaments: themes now support configurable horizontal scanlines (enable/disable, opacity, pixel spacing, and automatic or custom tint color), toggleable corner bracket ornaments, and an independent Overlay Map Scanlines toggle on the Radar tab. Controls live in Grand Creator Kit, update the live preview (compass bar, XP tooltip, alert, and radar map) and window immediately, round-trip through theme codes, and keep older saved themes and legacy codes compatible.
 - Shared Grand Minimap Button: one movable, theme-colored button on the minimap with a hover/click tray that opens settings for every installed Grand addon (or opens Grand Creator Kit directly when installed alone). Drag to move around the minimap, right-click to hide, or toggle Grand Minimap Button in the window (synced across all Grand addons).
 - Added Grand Spotlight to the addon list and theme controls.
 - Standardized slash commands to `/gcre` and `/grandcreator` (replacing `/gcreator` and `/gck`), and added the shared `/gdebug` command (`/gdebug` prints a concise status for each installed Grand addon; `/gdebug creator` prints Creator Kit details).
