@@ -105,7 +105,11 @@ function Draft.Scanlines() return Draft.theme.scanlines ~= false end
 
 -- Enables or disables shared horizontal scanlines on the draft theme.
 function Draft.SetScanlines(on)
-  Draft.theme.scanlines = on and nil or false
+  if on then
+    Draft.theme.scanlines = nil
+  else
+    Draft.theme.scanlines = false
+  end
   Draft.changed = true
   Draft.Notify()
 end
@@ -154,7 +158,11 @@ function Draft.CornerOrnaments() return Draft.theme.cornerOrnaments ~= false end
 
 -- Enables or disables decorative corner bracket ornaments on the draft theme.
 function Draft.SetCornerOrnaments(on)
-  Draft.theme.cornerOrnaments = on and nil or false
+  if on then
+    Draft.theme.cornerOrnaments = nil
+  else
+    Draft.theme.cornerOrnaments = false
+  end
   Draft.changed = true
   Draft.Notify()
 end
