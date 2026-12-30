@@ -5,7 +5,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.0` tagged and published (GitHub Release + CurseForge project `1917629`, under initial review). Repo is now on dev `0.1.1` (`## Version: 0.1.1`, `ns.version = "0.1.1"`) with an `Unreleased` section in `CHANGELOG.txt`.
-- Latest: added shared `GrandThemeLink.settings` and `GrandThemeLink.weather` registries in `ThemeKit.lua`, implemented the zone-aware ambient weather engine (`Weather.lua`: snowfall with bounding-box accumulation and shake-off physics, plus drifting ashes and cinders), added the Weather tab in `Window.lua`, registered Creator Kit's window and boolean toggles, and translated all new strings into all 8 locales.
+- Latest: overhauled `Weather.lua` with custom RLE TGA assets (`media\weather_flake.tga`, `weather_ember.tga`, `weather_mound.tga`), overlay effective-scale coordinate alignment, 160-particle 3-depth-layer snow with depth slip-past and screen-glass melt/drip droplets, 20-box overlapping organic snowbanks, additive glowing embers + smoky ash flecks + warm edge glow, safe read-only external UI auto-discovery (chat, action bars, quest tracker, unit frames, minimap, damage meters; Grand Radar excluded), zero-hook chat typing shake-off, and the localized "Include Game & Other UI" toggle across all 8 locales.
 - **Next:** none — waiting on in-game testing and initial CurseForge review (optional `1.0.0` bump later).
 - Backlog: `NEXT_STEPS.md`.
 

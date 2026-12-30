@@ -373,8 +373,12 @@ local function WeatherPage(page)
     ns.Weather.SetPauseCombat(v)
     W.Refresh()
   end, MW), "Pause in Combat", "Pauses and hides ambient weather particles automatically while you are in combat.")
+  W.Tip(W.Check(page, "Include Game & Other UI", 0, -168, ns.Weather.IncludeGameUI, function(v)
+    ns.Weather.SetIncludeGameUI(v)
+    W.Refresh()
+  end, MW), "Include Game & Other UI", "Lets snow and embers settle on visible game and third-party UI frames (chat, action bars, quest tracker, unit frames and minimap) and shake off chat when you type. Grand Radar is always excluded.")
   local status = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  status:SetPoint("TOPLEFT", 0, -178); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
+  status:SetPoint("TOPLEFT", 0, -204); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
   W.OnRefresh(function()
     local eff = ns.Weather.ActiveEffect()
     if ns.Weather.IsCombatPaused() then
@@ -598,6 +602,14 @@ function ns.RegisterCreatorSettings()
       set = function(v) ns.Weather.SetPauseCombat(v); W.Refresh() end,
       combatSafe = true,
       keywords = "weather combat pause snow cinders",
+    },
+    {
+      id = "creator.weatherIncludeGameUI",
+      label = L["Weather: Include Game & Other UI"],
+      get = ns.Weather.IncludeGameUI,
+      set = function(v) ns.Weather.SetIncludeGameUI(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather game ui chat action bars quest tracker minimap unit frames snow",
     },
     {
       id = "creator.weatherSnow",
