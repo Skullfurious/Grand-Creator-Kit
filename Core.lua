@@ -84,7 +84,9 @@ frame:SetScript("OnEvent", function(_, event, name)
   if type(GrandCreatorKitDB) ~= "table" then GrandCreatorKitDB = {} end
   ns.db = GrandCreatorKitDB
   Defaults(ns.db, { themes = {}, copied = {}, live = true })
+  if ns.Weather then ns.Weather.EnsureDB() end
   ns.ApplyLocale()
+  if ns.RegisterCreatorSettings then ns.RegisterCreatorSettings() end
   ns.RegisterOptions()
 end)
 
@@ -104,8 +106,9 @@ local function DebugStatus()
   end
   local clients = 0
   ns.EachClient(function() clients = clients + 1 end)
-  return string.format("v%s | window=%s | savedThemes=%d | clients=%d | matchAll=%s",
-    tostring(ns.version), ns.IsOpen and ns.IsOpen() and "open" or "closed", saved, clients, Kit.Linked() and "on" or "off")
+  local wInfo = ns.Weather and (ns.Weather.Mode() .. "/" .. ns.Weather.ActiveEffect()) or "off"
+  return string.format("v%s | window=%s | savedThemes=%d | clients=%d | matchAll=%s | weather=%s",
+    tostring(ns.version), ns.IsOpen and ns.IsOpen() and "open" or "closed", saved, clients, Kit.Linked() and "on" or "off", wInfo)
 end
 
 -- Detailed chat breakdown for /gdebug creator.

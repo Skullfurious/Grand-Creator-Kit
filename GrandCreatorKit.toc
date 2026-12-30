@@ -29,6 +29,7 @@ Locales\zhCN.lua
 Locales\zhTW.lua
 ThemeKit.lua
 Core.lua
+Weather.lua
 Draft.lua
 Widgets.lua
 Preview.lua

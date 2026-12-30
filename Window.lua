@@ -342,12 +342,56 @@ local function RadarPage(page)
     "Overlay Map Scanlines", "Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch.")
 end
 
+local WEATHER_MODES = { "off", "auto", "snow", "cinders" }
+local WEATHER_MODE_NAMES = {
+  off = LocKey("Off"),
+  auto = LocKey("Auto (By Zone)"),
+  snow = LocKey("Snow"),
+  cinders = LocKey("Ashes & Cinders"),
+}
+local WEATHER_ACTIVE_NAMES = {
+  none = LocKey("None"),
+  snow = LocKey("Snow"),
+  cinders = LocKey("Ashes & Cinders"),
+}
+
+-- Builds the Ambient Weather settings tab inside Grand Creator Kit.
+local function WeatherPage(page)
+  W.Header(page, "Ambient Weather", 0, 0, MW)
+  local note = W.Label(page, "Optional ambient snow or drifting ashes and cinders over your UI. Snow settles along the top edge of Grand addon frames (except Grand Radar) and shakes off when you type.", 0, -28, "GameFontHighlightSmall")
+  note:SetWidth(MW); note:SetWordWrap(true); note:SetTextColor(0.75, 0.75, 0.75)
+  local mode = W.Choice(page, "Weather Mode", 0, -82, MW, WEATHER_MODES, WEATHER_MODE_NAMES, ns.Weather.Mode, function(v)
+    ns.Weather.SetMode(v)
+    W.Refresh()
+  end)
+  W.Tip(mode, "Weather Mode", "Auto enables snow in snowy zones and ashes and cinders in volcanic zones. Pick Snow or Ashes & Cinders to test anywhere, or Off to disable.")
+  W.Tip(W.Slider(page, "Intensity", 0, -112, MW, ns.WEATHER_RANGES.intensity, ns.Weather.Intensity, function(v)
+    ns.Weather.SetIntensity(v)
+    W.Refresh()
+  end, Percent, 100), "Intensity", "Controls how many ambient weather particles appear on screen.")
+  W.Tip(W.Check(page, "Pause in Combat", 0, -142, ns.Weather.PauseCombat, function(v)
+    ns.Weather.SetPauseCombat(v)
+    W.Refresh()
+  end, MW), "Pause in Combat", "Pauses and hides ambient weather particles automatically while you are in combat.")
+  local status = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  status:SetPoint("TOPLEFT", 0, -178); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
+  W.OnRefresh(function()
+    local eff = ns.Weather.ActiveEffect()
+    if ns.Weather.IsCombatPaused() then
+      status:SetText(format(L["Active now: %s"], L["Paused in combat"]))
+    else
+      status:SetText(format(L["Active now: %s"], L[WEATHER_ACTIVE_NAMES[eff] or WEATHER_ACTIVE_NAMES.none]))
+    end
+  end)
+end
+
 -- needs: the addon a page is for.
 local PAGES = {
   { LocKey("General"), GeneralPage },
   { LocKey("Compass Layout"), CompassPage, needs = 1 },
   { LocKey("Compass Colors"), CompassColorPage, needs = 1 },
   { LocKey("Radar Colors"), RadarPage, needs = 4 },
+  { LocKey("Weather"), WeatherPage },
 }
 
 local function BuildSettings(f)
@@ -488,7 +532,92 @@ local function Build()
 
   f:SetScript("OnShow", Draft.Notify)
   f:SetScript("OnHide", function() W.CloseAsk(); Draft.Notify() end)
+  Kit.RegisterWeatherBox("creator", f, { insetX = 6, topOffset = 0, priority = 5 })
 end
+
+-- Ensures Draft.theme is loaded before reading or toggling draft-level visual switches outside the window.
+local function EnsureDraftLoaded()
+  if not Draft.theme then Draft.Load(ns.SharedId()) end
+end
+
+-- Publishes Grand Creator Kit's boolean toggles into the shared GrandThemeLink.settings registry (idempotent on locale change).
+function ns.RegisterCreatorSettings()
+  Kit.RegisterSettings("GrandCreatorKit", {
+    {
+      id = "creator.matchAll",
+      label = L["Match All Grand Addons"],
+      get = Kit.Linked,
+      set = function(v) Kit.SetLinked(v, ns.SharedId()); W.Refresh() end,
+      combatSafe = true,
+      keywords = "theme link sync match grand addons",
+    },
+    {
+      id = "creator.hub",
+      label = L["Grand Minimap Button"],
+      get = Kit.HubShown,
+      set = function(v) Kit.SetHubShown(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "minimap hub button icon",
+    },
+    {
+      id = "creator.livePreview",
+      label = L["Live Preview In The Game"],
+      get = function() return ns.db and ns.db.live == true end,
+      set = function(v) if ns.db then ns.db.live = v and true or false; Draft.Notify(); W.Refresh() end end,
+      combatSafe = true,
+      keywords = "theme preview draft live",
+    },
+    {
+      id = "creator.scanlines",
+      label = L["Scanlines"],
+      get = function() if Draft.theme then return Draft.Scanlines() end return Kit.Palette(ns.SharedId()).scanlines end,
+      set = function(v) EnsureDraftLoaded(); Draft.SetScanlines(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "theme scanlines crt lines",
+    },
+    {
+      id = "creator.cornerOrnaments",
+      label = L["Corner Ornaments"],
+      get = function() if Draft.theme then return Draft.CornerOrnaments() end return Kit.Palette(ns.SharedId()).cornerOrnaments end,
+      set = function(v) EnsureDraftLoaded(); Draft.SetCornerOrnaments(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "theme corners brackets ornaments decor",
+    },
+    {
+      id = "creator.radarScanlines",
+      label = L["Overlay Map Scanlines"],
+      get = function() if Draft.theme then return Draft.RadarScanlines() end return Kit.Palette(ns.SharedId()).radarScanlines end,
+      set = function(v) EnsureDraftLoaded(); Draft.SetRadarScanlines(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "radar overlay scanlines map",
+    },
+    {
+      id = "creator.weatherPauseCombat",
+      label = L["Weather: Pause in Combat"],
+      get = ns.Weather.PauseCombat,
+      set = function(v) ns.Weather.SetPauseCombat(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather combat pause snow cinders",
+    },
+    {
+      id = "creator.weatherSnow",
+      label = L["Weather: Toggle Snow"],
+      get = function() return ns.Weather.Mode() == "snow" end,
+      set = function(v) ns.Weather.SetMode(v and "snow" or "auto"); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather snow snowfall winter ambient particles",
+    },
+    {
+      id = "creator.weatherCinders",
+      label = L["Weather: Toggle Ashes & Cinders"],
+      get = function() return ns.Weather.Mode() == "cinders" end,
+      set = function(v) ns.Weather.SetMode(v and "cinders" or "auto"); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather ash ashes cinders embers fire volcanic ambient",
+    },
+  })
+end
+ns.OnLocaleChange(ns.RegisterCreatorSettings)
 
 Draft.OnChange(function() if ns.IsOpen() then W.Refresh() end end)
 

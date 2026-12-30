@@ -5,13 +5,13 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.0` tagged and published (GitHub Release + CurseForge project `1917629`, under initial review). Repo is now on dev `0.1.1` (`## Version: 0.1.1`, `ns.version = "0.1.1"`) with an `Unreleased` section in `CHANGELOG.txt`.
-- Latest: added tweakable Scanlines (enable, opacity, spacing, color), toggleable Corner Ornaments, and independent Radar Overlay Map Scanlines controls, live preview support, and theme code sanitization/round-trip.
+- Latest: added shared `GrandThemeLink.settings` and `GrandThemeLink.weather` registries in `ThemeKit.lua`, implemented the zone-aware ambient weather engine (`Weather.lua`: snowfall with bounding-box accumulation and shake-off physics, plus drifting ashes and cinders), added the Weather tab in `Window.lua`, registered Creator Kit's window and boolean toggles, and translated all new strings into all 8 locales.
 - **Next:** none — waiting on in-game testing and initial CurseForge review (optional `1.0.0` bump later).
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
 
-- Commands: `/gcre`, `/grandcreator` (plus shared `/gdebug` / `/gdebug creator`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`). Licence: GPL-3.0-or-later.
+- Commands: `/gcre`, `/grandcreator` (plus shared `/gdebug` / `/gdebug creator`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`). Licence: GPL-3.0-or-later.
 - Version: `## Version` in the TOC and `ns.version` in `Core.lua`.
 - Globals: `GrandCreatorKit` (`Themes()`, `Register(client)`, `Open(id)`) and `GrandCreatorKit_Click` for the addon list.
 
@@ -21,6 +21,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 |---|---|
 | `ThemeKit.lua` | Copy; change only the master in `..\theme-kit`. Theme format, built-in themes, reading saved themes, drawing colors, the link to this addon |
 | `Core.lua` | Saved themes, running addons, checks on values, theme codes |
+| `Weather.lua` | Zone-aware ambient snow and ashes/cinders particle engine with bounding-box accumulation and shake-off |
 | `Draft.lua` | The theme being edited, and live preview |
 | `Widgets.lua`, `Preview.lua`, `Window.lua` | Controls, the picture, the window |
 
