@@ -4,9 +4,9 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 
 ## Status
 
-- `v0.1.0` tagged and published (GitHub Release + CurseForge project `1917629`, under initial review). Repo is now on dev `0.1.1` (`## Version: 0.1.1`, `ns.version = "0.1.1"`) with an `Unreleased` section in `CHANGELOG.txt`.
-- Latest: fixed live-tested Weather visual bugs in `Weather.lua`, `Core.lua`, and `media\weather_mound.tga` — eliminated floating ghost snowbanks (strict `GetEffectiveAlpha() > 0.08` on all boxes, read-only `HasVisiblePaintedVisual` check on external frames, removed loose `UIParent:GetChildren()` scan, `UnitExists` check for Target/Focus/Pet unit frames, action bar rows clustered strictly from visible occupied buttons), added `/gdebug weather` box diagnostics, and replaced the domed mound texture with a wide flat-crested cosine-feathered snow-drift ribbon plus two-pass smoothing, flush edge tapering, and adaptive narrow-frame segments.
-- **Next:** fix scanline scroll speed mismatch between `ThemeKit.lua` and `GrandCompassHUD` (see `NEXT_STEPS.md`).
+- `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
+- Latest: unified default scanline scroll speed to 2 px/s across all Grand addons, adjusted Scanline Speed controls and validation to 0.5–20 px/s (0.5 px/s steps), and updated `ThemeKit.lua` to snap scanline Y offsets, line thickness, and spacing to physical screen pixels with `SetSnapToPixelGrid`/`SetTexelSnappingBias` guards and a shared drift clock.
+- **Next:** true hit-driven snow dunes, wind gusts & swirling faster flakes (`Weather.lua`; see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts

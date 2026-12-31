@@ -181,7 +181,7 @@ local function GeneralPage(page)
     "Corner Ornaments", "Draws decorative corner brackets inside themed tooltips, alerts and windows.")
   W.Tip(W.Check(page, "Scroll Scanlines", 0, y - 22, Draft.ScanlineScroll, Draft.SetScanlineScroll, MW),
     "Scroll Scanlines", "Animates horizontal scanlines with a slow downward drift across themed frames.")
-  W.Tip(W.Slider(page, "Scanline Speed", 0, y - 46, MW, ns.GENERAL_RANGES.scanlineSpeed, Draft.ScanlineSpeed, Draft.SetScanlineSpeed, Plain, 1),
+  W.Tip(W.Slider(page, "Scanline Speed", 0, y - 46, MW, ns.GENERAL_RANGES.scanlineSpeed, Draft.ScanlineSpeed, Draft.SetScanlineSpeed, Pixels, 1),
     "Scanline Speed", "Downward scroll speed of horizontal scanlines, in pixels per second.")
   W.Tip(W.Slider(page, "Scanline Opacity", 0, y - 70, MW, ns.GENERAL_RANGES.scanlineAlpha, Draft.ScanlineAlpha, Draft.SetScanlineAlpha, Percent, 100),
     "Scanline Opacity", "How visible the scanlines are. 0% hides them completely.")

@@ -157,9 +157,11 @@ function Draft.ScanlineSpeed()
   return type(Draft.theme.scanlineSpeed) == "number" and Draft.theme.scanlineSpeed or Kit.SCANLINE_DEFAULTS.speed
 end
 
--- Sets the downward scroll speed (2 to 60 px/s) of shared horizontal scanlines on the draft theme.
+-- Sets the downward scroll speed (0.5 to 20 px/s) of shared horizontal scanlines on the draft theme.
 function Draft.SetScanlineSpeed(v)
-  Draft.theme.scanlineSpeed = math.floor(v + 0.5)
+  local r = ns.GENERAL_RANGES.scanlineSpeed
+  local stepped = math.floor(v / r[3] + 0.5) * r[3]
+  Draft.theme.scanlineSpeed = math.max(r[1], math.min(r[2], stepped))
   Draft.changed = true
   Draft.Notify()
 end
