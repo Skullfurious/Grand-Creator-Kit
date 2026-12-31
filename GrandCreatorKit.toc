@@ -34,3 +34,4 @@ Draft.lua
 Widgets.lua
 Preview.lua
 Window.lua
+Install.lua

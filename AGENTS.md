@@ -5,13 +5,13 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
-- Latest: unified default scanline scroll speed to 2 px/s across all Grand addons, adjusted Scanline Speed controls and validation to 0.5–20 px/s (0.5 px/s steps), and updated `ThemeKit.lua` to snap scanline Y offsets, line thickness, and spacing to physical screen pixels with `SetSnapToPixelGrid`/`SetTexelSnappingBias` guards and a shared drift clock.
-- **Next:** true hit-driven snow dunes, wind gusts & swirling faster flakes (`Weather.lua`; see `NEXT_STEPS.md`).
+- Latest: added the 2-page first-run setup installer (`Install.lua`, `/gcre setup`, Setup button), overhauled `Weather.lua` with a 4-variant snowflake sheet (`weather_flake.tga`), optional glossy screen-glass droplets (`weather_drop.tga`, `screenDrops`), optional `Snow in Towns` (`snowInTowns`), hit-driven snow dunes with sandpile angle-of-repose slumping, wind gusts, swirling faster flakes, curved `"dome"` profile support, lifted chat-above-tabs alignment, restored action/bag/micro bar detection, and child-painted unit/quest/minimap/meter/bag/popup frame detection.
+- **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
 
-- Commands: `/gcre`, `/grandcreator` (plus shared `/gdebug` / `/gdebug creator` / `/gdebug weather`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`). Licence: GPL-3.0-or-later.
+- Commands: `/gcre`, `/grandcreator` (`/gcre setup` opens the setup wizard; plus shared `/gdebug` / `/gdebug creator` / `/gdebug weather`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`, `installed`). Licence: GPL-3.0-or-later.
 - Version: `## Version` in the TOC and `ns.version` in `Core.lua`.
 - Globals: `GrandCreatorKit` (`Themes()`, `Register(client)`, `Open(id)`) and `GrandCreatorKit_Click` for the addon list.
 
@@ -23,7 +23,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 | `Core.lua` | Saved themes, running addons, checks on values, theme codes |
 | `Weather.lua` | Zone-aware ambient snow and ashes/cinders particle engine with bounding-box accumulation and shake-off |
 | `Draft.lua` | The theme being edited, and live preview |
-| `Widgets.lua`, `Preview.lua`, `Window.lua` | Controls, the picture, the window |
+| `Widgets.lua`, `Preview.lua`, `Window.lua`, `Install.lua` | Controls, the picture, the window, and the 2-page first-run setup wizard |
 
 - The other addons load after this one (`OptionalDeps`), call `Kit.Connect`, and must work without it: a picked theme is copied into their own settings (`themeCache`; the compass stores every value).
 - Settings shared by several addons are general colors. Settings of one addon go into `compass` or `radar` and hold only what differs.

@@ -1,15 +1,18 @@
 local _, ns = ...
 
 -- Zone-aware ambient UI weather engine:
--- - Snow mode: 3-depth-layer crystalline snowfall with wind gusts, depth slip-past (no upper-frame rain shadow),
---   screen-glass melt & drip droplets, smooth wind-sculpted snow-drift ribbons, and lively shake-off snow puffs.
+-- - Snow mode: 4-variant crystalline snowflakes (2x2 sprite sheet), 3 depth layers, periodic smooth wind gusts,
+--   helical swirling faster flakes, depth slip-past (no upper-frame rain shadow), optional glossy screen-glass
+--   droplets, true hit-driven snow dunes with sandpile angle-of-repose slumping, curved dome profile support,
+--   and shake-off snow puffs.
 -- - Ashes & Cinders mode: ADD-blended flickering embers, dark smoky ash flecks, subtle warm edge glow, and spark bursts.
--- - Safe read-only auto-discovery of verified visible game and third-party UI frames (chat, occupied action bar rows,
---   quest tracker, existing unit frames, minimap, damage meters) with effective-alpha checks and painted-visual
---   verification, plus zero-hook read-only chat typing shake-off. Grand Radar is always excluded.
+-- - Safe read-only auto-discovery of verified visible game and third-party UI frames (outer chat above tabs,
+--   occupied action/bag/micro bar rows, quest tracker, existing unit frames, minimap, damage meters, bags, and
+--   popup windows) with effective-alpha and child-aware painted-visual checks, plus zero-hook read-only chat
+--   typing shake-off. Grand Radar is always excluded.
 -- Runs on one unnamed click-through overlay frame with pre-allocated pools so OnUpdate performs zero allocations.
 local Kit = ns.ThemeKit
-local floor, min, max, abs, sin, random = math.floor, math.min, math.max, math.abs, math.sin, math.random
+local floor, min, max, abs, sin, cos, atan, random = math.floor, math.min, math.max, math.abs, math.sin, math.cos, math.atan, math.random
 local select, type, pcall = select, type, pcall
 
 local Weather = {}
@@ -17,14 +20,30 @@ ns.Weather = Weather
 
 local MEDIA = "Interface\\AddOns\\GrandCreatorKit\\media\\"
 local TEX_FLAKE = MEDIA .. "weather_flake.tga"
+local TEX_DROP = MEDIA .. "weather_drop.tga"
 local TEX_EMBER = MEDIA .. "weather_ember.tga"
 local TEX_MOUND = MEDIA .. "weather_mound.tga"
 
 local VALID_MODES = { off = true, auto = true, snow = true, cinders = true }
-local DEFAULT_DB = { mode = "auto", intensity = 1.0, pauseCombat = true, includeGameUI = true }
+local DEFAULT_DB = {
+  mode = "auto",
+  intensity = 1.0,
+  pauseCombat = true,
+  includeGameUI = true,
+  snowInTowns = false,
+  screenDrops = false,
+}
 
 ns.WEATHER_RANGES = {
   intensity = { 0.25, 2.0, 0.05 },
+}
+
+-- 2x2 sprite sheet UV quadrants for weather_flake.tga (4 distinct snowflake crystals).
+local FLAKE_QUADS = {
+  { 0.0, 0.5, 0.0, 0.5 }, -- ornate 6-branch dendrite crystal
+  { 0.5, 1.0, 0.0, 0.5 }, -- lacy 6-point star / fern flake
+  { 0.0, 0.5, 0.5, 1.0 }, -- faceted hexagonal ice crystal plate
+  { 0.5, 1.0, 0.5, 1.0 }, -- soft feathered wind-blown flurry puff
 }
 
 -- Known WoW Forever / Classic (+ Northrend future-proof) uiMapIDs for automatic zone weather.
@@ -52,7 +71,7 @@ local ZONE_MAP_EFFECT = {
 
 -- Lowercased zone and subzone names for automatic weather detection (fallback when map ID is unavailable).
 local ZONE_NAME_EFFECT = {
-  -- Snowy zones & exterior Dun Morogh / Ironforge gate subzones
+  -- Snowy zones & exterior Dun Morogh / Winterspring subzones
   ["dun morogh"] = "snow",
   ["winterspring"] = "snow",
   ["alterac mountains"] = "snow",
@@ -79,32 +98,109 @@ local ZONE_NAME_EFFECT = {
   ["blackwing lair"] = "cinders",
 }
 
--- Pre-allocated pool sizes and physics constants (grouped to stay well under Lua 5.1's 60-upvalue limit).
-local CFG = {
-  MAX_PARTICLES = 160,
-  AMBIENT_MAX = 132,
-  BURST_START = 133,
-  MAX_DRIPS = 6,
-  MAX_BOXES = 20,
-  MAX_EXT_BOXES = 16,
-  MAX_COLLECT_BTNS = 96,
-  BINS = 18,
-  MAX_PILE_H = 12.0,
-  MAX_EMBER_H = 4.6,
-  MELT_RATE = 0.008,      -- very gentle melt while snowing so drifts stay lush
-  DIFFUSE_RATE = 4.2,     -- 2-pass neighbor smoothing rate for sleek wind-sculpted drifts
-  GRAVITY = 210.0,        -- px/s^2 for dislodged snow puffs
-  DISCOVER_INTERVAL = 1.25,
-  MIN_ALPHA = 0.08,       -- minimum effective alpha to treat a frame or texture as visible
+-- Optional Snow in Towns map IDs and names (active in Auto mode only when snowInTowns is enabled).
+local TOWN_MAP_IDS = {
+  [1453] = true, -- Stormwind City
+  [1455] = true, -- Ironforge
+  [1457] = true, -- Darnassus
+  [1454] = true, -- Orgrimmar
+  [1456] = true, -- Thunder Bluff
+  [1458] = true, -- Undercity
+}
+local TOWN_NAMES = {
+  ["stormwind city"] = true,
+  ["stormwind"] = true,
+  ["ironforge"] = true,
+  ["darnassus"] = true,
+  ["orgrimmar"] = true,
+  ["thunder bluff"] = true,
+  ["undercity"] = true,
+  ["goldshire"] = true,
+  ["booty bay"] = true,
+  ["gadgetzan"] = true,
+  ["ratchet"] = true,
+  ["everlook"] = true,
+  ["lakeshire"] = true,
+  ["darkshire"] = true,
+  ["menethil harbor"] = true,
+  ["southshore"] = true,
+  ["tarren mill"] = true,
+  ["theramore isle"] = true,
+  ["astranaar"] = true,
+  ["auberdine"] = true,
+  ["brill"] = true,
+  ["razor hill"] = true,
+  ["crossroads"] = true,
+  ["the crossroads"] = true,
+  ["kharanos"] = true,
+  ["sen'jin village"] = true,
+  ["bloodhoof village"] = true,
+  ["dolanaar"] = true,
+  ["northshire abbey"] = true,
+  ["sentinel hill"] = true,
+  ["thelsamar"] = true,
+  ["freewind post"] = true,
+  ["camp taurajo"] = true,
+  ["splintertree post"] = true,
+  ["grom'gol base camp"] = true,
+  ["stonard"] = true,
+  ["kargath"] = true,
+  ["refuge pointe"] = true,
+  ["hammerfall"] = true,
+  ["aerie peak"] = true,
+  ["revantusk village"] = true,
+  ["feathermoon stronghold"] = true,
+  ["camp mojache"] = true,
+  ["nijel's point"] = true,
+  ["shadowprey village"] = true,
+  ["cenarion hold"] = true,
+  ["light's hope chapel"] = true,
+  ["morgan's vigil"] = true,
+  ["thorium point"] = true,
 }
 
--- Depth-layer snow palettes and parameters: far (1), mid (2), near (3).
-local SNOW_LAYER_COLORS = {
-  { 0.80, 0.90, 1.00 }, -- far: cool pale frost
-  { 0.91, 0.96, 1.00 }, -- mid: fresh winter white
-  { 0.98, 0.99, 1.00 }, -- near: bright crisp crystal
+-- Pre-allocated pool sizes and physics constants (grouped to stay well under Lua 5.1's 60-upvalue limit).
+local CFG = {
+  MAX_PARTICLES = 188,
+  AMBIENT_MAX = 160,
+  BURST_START = 161,
+  MAX_DRIPS = 5,
+  MAX_BOXES = 24,
+  MAX_EXT_BOXES = 22,
+  MAX_COLLECT_BTNS = 160,
+  BINS = 20,
+  MAX_PILE_H = 14.0,
+  MAX_EMBER_H = 4.6,
+  MELT_RATE = 0.004,      -- ultra-gentle melt while snowing so hit-driven dunes remain crisp
+  REPOSE_SLOPE = 2.2,     -- sandpile angle-of-repose threshold (px) before slumping to neighbor i+-1
+  SLUMP_RATE = 4.5,       -- fraction/s of excess above REPOSE_SLOPE transferred to immediate neighbor
+  SWIRL_CHANCE = 0.18,    -- ~18% of snowflakes are faster swirling vortex flakes
+  GRAVITY = 210.0,        -- px/s^2 for dislodged snow puffs
+  DISCOVER_INTERVAL = 1.0,
+  MIN_ALPHA = 0.08,       -- minimum effective alpha to treat a frame or texture as visible
+  DEFAULT_DOME_DROP = 12, -- default edge drop (px) on curved dome boxes
+  MIN_RENDER_H = 0.15,    -- bins at or below this stay 100% transparent/bare
 }
-local SNOW_LAYER_CATCH = { 0.34, 0.54, 0.44 } -- slip-past chance prevents upper-frame rain shadows
+
+-- Subtle icy-white / pale-blue tint palette per depth layer: far (1), mid (2), near (3).
+local SNOW_LAYER_TINTS = {
+  {
+    { 0.78, 0.88, 1.00 },
+    { 0.84, 0.92, 1.00 },
+    { 0.82, 0.90, 0.98 },
+  },
+  {
+    { 0.88, 0.95, 1.00 },
+    { 0.93, 0.97, 1.00 },
+    { 0.90, 0.94, 1.00 },
+  },
+  {
+    { 0.96, 0.99, 1.00 },
+    { 1.00, 1.00, 1.00 },
+    { 0.92, 0.97, 1.00 },
+  },
+}
+local SNOW_LAYER_CATCH = { 0.42, 0.62, 0.54 } -- slip-past prevents upper-frame rain shadows
 
 -- Rich fiery ADD-blended ember colors and BLEND-mode dark smoky ash colors.
 local EMBER_COLORS = {
@@ -120,10 +216,15 @@ local ASH_COLORS = {
 }
 
 -- Static external UI frame candidate lists (built once at load time for zero runtime string allocations).
-local EXT_CHAT_NAMES = {
+local EXT_CHAT_CONTAINERS = {
   "FlareChatFrame", "FlareUI_ChatFrame", "FlareUI_ChatPanel", "Flare_ChatFrame",
   "LeftChatPanel", "ElvUI_LeftChatPanel",
+}
+local EXT_CHAT_BASE = {
   "ChatFrame1Background", "ChatFrame1",
+}
+local EXT_CHAT_TABS = {
+  "GeneralDockManager", "ChatFrame1Tab", "ChatFrame2Tab", "ChatFrame3Tab",
 }
 local EXT_QUEST_NAMES = {
   "ObjectiveTrackerFrame", "WatchFrame", "QuestWatchFrame",
@@ -134,65 +235,83 @@ local EXT_MINIMAP_NAMES = {
   "MinimapCluster", "FlareMinimap", "FlareUI_Minimap", "Flare_Minimap", "Minimap",
 }
 local EXT_UNIT_SPECS = {
-  { name = "PlayerFrame",         unit = "player" },
-  { name = "FlarePlayerFrame",    unit = "player" },
-  { name = "FlareUI_PlayerFrame", unit = "player" },
-  { name = "Flare_PlayerFrame",   unit = "player" },
-  { name = "ElvUF_Player",        unit = "player" },
-  { name = "SUFUnitplayer",       unit = "player" },
-  { name = "oUF_Player",          unit = "player" },
-  { name = "XPerl_Player",        unit = "player" },
-  { name = "ZPerl_Player",        unit = "player" },
-  { name = "TargetFrame",         unit = "target" },
-  { name = "FlareTargetFrame",    unit = "target" },
-  { name = "FlareUI_TargetFrame", unit = "target" },
-  { name = "Flare_TargetFrame",   unit = "target" },
-  { name = "ElvUF_Target",        unit = "target" },
-  { name = "SUFUnittarget",       unit = "target" },
-  { name = "oUF_Target",          unit = "target" },
-  { name = "XPerl_Target",        unit = "target" },
-  { name = "ZPerl_Target",        unit = "target" },
-  { name = "FocusFrame",          unit = "focus"  },
-  { name = "FlareFocusFrame",     unit = "focus"  },
-  { name = "FlareUI_FocusFrame",  unit = "focus"  },
-  { name = "Flare_FocusFrame",    unit = "focus"  },
-  { name = "ElvUF_Focus",         unit = "focus"  },
-  { name = "SUFUnitfocus",        unit = "focus"  },
-  { name = "oUF_Focus",           unit = "focus"  },
-  { name = "PetFrame",            unit = "pet"    },
-  { name = "FlarePetFrame",       unit = "pet"    },
-  { name = "FlareUI_PetFrame",    unit = "pet"    },
-  { name = "Flare_PetFrame",      unit = "pet"    },
-  { name = "ElvUF_Pet",           unit = "pet"    },
-  { name = "SUFUnitpet",          unit = "pet"    },
-  { name = "oUF_Pet",             unit = "pet"    },
+  { name = "PlayerFrame",          unit = "player" },
+  { name = "FlarePlayerFrame",     unit = "player" },
+  { name = "FlareUI_PlayerFrame",  unit = "player" },
+  { name = "Flare_PlayerFrame",    unit = "player" },
+  { name = "ElvUF_Player",         unit = "player" },
+  { name = "SUFUnitplayer",        unit = "player" },
+  { name = "oUF_Player",           unit = "player" },
+  { name = "XPerl_Player",         unit = "player" },
+  { name = "ZPerl_Player",         unit = "player" },
+  { name = "PlayerFrameHealthBar", unit = "player" },
+  { name = "TargetFrame",          unit = "target" },
+  { name = "FlareTargetFrame",     unit = "target" },
+  { name = "FlareUI_TargetFrame",  unit = "target" },
+  { name = "Flare_TargetFrame",    unit = "target" },
+  { name = "ElvUF_Target",         unit = "target" },
+  { name = "SUFUnittarget",        unit = "target" },
+  { name = "oUF_Target",           unit = "target" },
+  { name = "XPerl_Target",         unit = "target" },
+  { name = "ZPerl_Target",         unit = "target" },
+  { name = "FocusFrame",           unit = "focus"  },
+  { name = "FlareFocusFrame",      unit = "focus"  },
+  { name = "FlareUI_FocusFrame",   unit = "focus"  },
+  { name = "Flare_FocusFrame",     unit = "focus"  },
+  { name = "ElvUF_Focus",          unit = "focus"  },
+  { name = "SUFUnitfocus",         unit = "focus"  },
+  { name = "oUF_Focus",            unit = "focus"  },
+  { name = "PetFrame",             unit = "pet"    },
+  { name = "FlarePetFrame",        unit = "pet"    },
+  { name = "FlareUI_PetFrame",     unit = "pet"    },
+  { name = "Flare_PetFrame",       unit = "pet"    },
+  { name = "ElvUF_Pet",            unit = "pet"    },
+  { name = "SUFUnitpet",           unit = "pet"    },
+  { name = "oUF_Pet",              unit = "pet"    },
 }
 local EXT_METER_NAMES = {
   "DetailsBaseFrame1", "DetailsBaseFrame2", "Recount_MainWindow", "SkadaBarWindowSkada",
 }
+local EXT_BAG_NAMES = {
+  "ContainerFrameCombinedBags",
+  "ContainerFrame1", "ContainerFrame2", "ContainerFrame3", "ContainerFrame4",
+  "ContainerFrame5", "ContainerFrame6", "ContainerFrame7", "ContainerFrame8",
+  "ContainerFrame9", "ContainerFrame10", "ContainerFrame11", "ContainerFrame12", "ContainerFrame13",
+  "BagnonInventory1", "BagnonFrameinventory", "BagnonFramebank",
+  "Baganator_CategoryViewBackpackViewFrame", "Baganator_SingleViewBackpackViewFrame",
+  "ArkInventoryFrame1", "ElvUI_ContainerFrame", "BetterBagsBagBackpack",
+  "OneBagFrame", "AdiBagsContainer1", "CombuctorFrameinventory",
+}
+local EXT_POPUP_NAMES = {
+  "CharacterFrame", "SpellBookFrame", "QuestLogFrame", "QuestFrame", "GossipFrame",
+  "MerchantFrame", "MailFrame", "BankFrame", "AuctionFrame", "FriendsFrame",
+  "GuildFrame", "PlayerTalentFrame", "TalentFrame", "TradeSkillFrame", "CraftFrame",
+  "MacroFrame", "GameMenuFrame", "SettingsPanel", "InterfaceOptionsFrame", "LootFrame",
+  "InspectFrame", "TradeFrame", "ClassTrainerFrame", "TaxiFrame", "PVEFrame", "LFGFrame",
+}
 
--- Pre-built action button specifications for synthesizing row rects strictly from visible occupied buttons.
+-- Pre-built action, stance, pet, bag, and micro button specs for row synthesis (zero runtime string allocations).
 local ACTION_BTN_SPECS = {}
 do
   local groups = {
-    { prefix = "ActionButton",              count = 12,  action = true  },
-    { prefix = "MultiBarBottomLeftButton",  count = 12,  action = true  },
-    { prefix = "MultiBarBottomRightButton", count = 12,  action = true  },
-    { prefix = "MultiBarRightButton",       count = 12,  action = true  },
-    { prefix = "MultiBarLeftButton",        count = 12,  action = true  },
-    { prefix = "BT4Button",                 count = 120, action = true  },
-    { prefix = "DominosActionButton",       count = 60,  action = true  },
-    { prefix = "ElvUI_Bar1Button",          count = 12,  action = true  },
-    { prefix = "ElvUI_Bar2Button",          count = 12,  action = true  },
-    { prefix = "ElvUI_Bar3Button",          count = 12,  action = true  },
-    { prefix = "ElvUI_Bar4Button",          count = 12,  action = true  },
-    { prefix = "ElvUI_Bar5Button",          count = 12,  action = true  },
-    { prefix = "ElvUI_Bar6Button",          count = 12,  action = true  },
-    { prefix = "FlareActionButton",         count = 48,  action = true  },
-    { prefix = "StanceButton",              count = 10,  action = false },
-    { prefix = "PetActionButton",           count = 10,  action = false },
-    { prefix = "BT4StanceButton",           count = 10,  action = false },
-    { prefix = "BT4PetButton",              count = 10,  action = false },
+    { prefix = "ActionButton",              count = 12,  kind = "action" },
+    { prefix = "MultiBarBottomLeftButton",  count = 12,  kind = "action" },
+    { prefix = "MultiBarBottomRightButton", count = 12,  kind = "action" },
+    { prefix = "MultiBarRightButton",       count = 12,  kind = "action" },
+    { prefix = "MultiBarLeftButton",        count = 12,  kind = "action" },
+    { prefix = "BT4Button",                 count = 120, kind = "action" },
+    { prefix = "DominosActionButton",       count = 120, kind = "action" },
+    { prefix = "ElvUI_Bar1Button",          count = 12,  kind = "action" },
+    { prefix = "ElvUI_Bar2Button",          count = 12,  kind = "action" },
+    { prefix = "ElvUI_Bar3Button",          count = 12,  kind = "action" },
+    { prefix = "ElvUI_Bar4Button",          count = 12,  kind = "action" },
+    { prefix = "ElvUI_Bar5Button",          count = 12,  kind = "action" },
+    { prefix = "ElvUI_Bar6Button",          count = 12,  kind = "action" },
+    { prefix = "FlareActionButton",         count = 48,  kind = "action" },
+    { prefix = "StanceButton",              count = 10,  kind = "stance" },
+    { prefix = "PetActionButton",           count = 10,  kind = "stance" },
+    { prefix = "BT4StanceButton",           count = 10,  kind = "stance" },
+    { prefix = "BT4PetButton",              count = 10,  kind = "stance" },
   }
   local idx = 0
   for g = 1, #groups do
@@ -200,8 +319,21 @@ do
     for i = 1, grp.count do
       idx = idx + 1
       local bName = grp.prefix .. i
-      ACTION_BTN_SPECS[idx] = { name = bName, iconName = bName .. "Icon", checkAction = grp.action }
+      ACTION_BTN_SPECS[idx] = { name = bName, iconName = bName .. "Icon", kind = grp.kind }
     end
+  end
+  local bagAndMicro = {
+    "MainMenuBarBackpackButton",
+    "CharacterBag0Slot", "CharacterBag1Slot", "CharacterBag2Slot", "CharacterBag3Slot",
+    "KeyRingButton",
+    "CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton",
+    "QuestLogMicroButton", "SocialsMicroButton", "GuildMicroButton",
+    "LFGMicroButton", "WorldMapMicroButton", "MainMenuMicroButton", "HelpMicroButton",
+  }
+  for i = 1, #bagAndMicro do
+    idx = idx + 1
+    local bName = bagAndMicro[i]
+    ACTION_BTN_SPECS[idx] = { name = bName, iconName = bName .. "IconTexture", kind = "chrome" }
   end
 end
 
@@ -221,7 +353,7 @@ local S = {
   overlayScale = 1.0,
   simTime = 0,
   boxSpawnCursor = 0,
-  dripCooldown = 1.5,
+  dripCooldown = 3.0,
   discoverTimer = 0,
   extCount = 0,
   lastChatFocus = nil,
@@ -229,6 +361,14 @@ local S = {
   lastChatText = nil,
   visFrame = nil,
   visDepth = 0,
+  -- Smooth periodic wind gust state
+  gustTimer = 4.5,
+  gustAge = 0,
+  gustDur = 0,
+  gustDir = 1,
+  gustPeak = 0,
+  gustX = 0,
+  windX = 0,
 }
 
 -- Reusable scratch state for action button Y-row clustering and unit deduplication (zero allocations).
@@ -238,27 +378,28 @@ local unitFound = { player = false, target = false, focus = false, pet = false }
 -- Parallel particle pool arrays (zero table allocations during OnUpdate).
 local P = {
   tex = {}, active = {}, kind = {}, layer = {},
+  variant = {}, swirl = {},
   x = {}, y = {}, vx = {}, vy = {},
   size = {}, phase = {}, freq = {}, amp = {},
   rot = {}, rotV = {}, life = {}, maxLife = {}, alpha = {},
   lastBox = {},
 }
 
--- Parallel screen-glass melt & drip droplet arrays (snow mode only, zero OnUpdate allocations).
+-- Parallel screen-glass melt & drip droplet arrays (snow mode only, optional, zero OnUpdate allocations).
 local D = {
   tex = {}, active = {}, x = {}, y = {}, vy = {},
-  age = {}, maxAge = {}, meltDur = {}, baseW = {}, alpha = {},
+  age = {}, maxAge = {}, pauseDur = {}, baseW = {}, alpha = {},
 }
 
--- Pre-allocated bounding-box cap pool and diffusion scratch buffer.
+-- Pre-allocated bounding-box cap pool and slumping delta scratch buffer.
 local capPool = {}
 local tmpBins = {}
 for k = 1, CFG.BINS do tmpBins[k] = 0 end
 
--- Pre-allocated discovered external UI box pool.
+-- Pre-allocated discovered external UI box pool (frame ref enables instant clear on hide/close).
 local extPool = {}
 for e = 1, CFG.MAX_EXT_BOXES do
-  extPool[e] = { id = nil, left = 0, right = 0, top = 0, isChat = false }
+  extPool[e] = { id = nil, frame = nil, left = 0, right = 0, top = 0, topPad = 0, isChat = false, unit = nil }
 end
 
 -- Clamps v between lo and hi.
@@ -310,6 +451,18 @@ local function InCombat()
   return ok and locked == true
 end
 
+-- Safely checks whether the player is currently resting (in a city or inn).
+local function SafeIsResting()
+  if type(IsResting) ~= "function" then return false end
+  local ok, resting = pcall(IsResting)
+  if not ok then return false end
+  if type(issecretvalue) == "function" then
+    local okS, sec = pcall(issecretvalue, resting)
+    if okS and sec then return false end
+  end
+  return resting == true or resting == 1
+end
+
 -- Safely sets visibility on a texture.
 local function SetTexShown(tex, on)
   if type(tex.SetShown) == "function" then tex:SetShown(on and true or false)
@@ -325,6 +478,11 @@ end
 -- Safely applies rotation (radians) on a texture when supported by the client.
 local function SetTexRot(tex, rad)
   if type(tex.SetRotation) == "function" then pcall(tex.SetRotation, tex, rad) end
+end
+
+-- Safely applies UV crop coordinates on a texture when supported by the client.
+local function SetTexQuad(tex, u0, u1, v0, v1)
+  if type(tex.SetTexCoord) == "function" then pcall(tex.SetTexCoord, tex, u0, u1, v0, v1) end
 end
 
 -- Safely sets an image texture path with vertex tint color.
@@ -353,6 +511,8 @@ function Weather.EnsureDB()
   w.intensity = inten and Clamp(inten, ns.WEATHER_RANGES.intensity[1], ns.WEATHER_RANGES.intensity[2]) or DEFAULT_DB.intensity
   if type(w.pauseCombat) ~= "boolean" then w.pauseCombat = DEFAULT_DB.pauseCombat end
   if type(w.includeGameUI) ~= "boolean" then w.includeGameUI = DEFAULT_DB.includeGameUI end
+  if type(w.snowInTowns) ~= "boolean" then w.snowInTowns = DEFAULT_DB.snowInTowns end
+  if type(w.screenDrops) ~= "boolean" then w.screenDrops = DEFAULT_DB.screenDrops end
   return w
 end
 
@@ -405,20 +565,54 @@ function Weather.SetIncludeGameUI(on)
   Weather.Refresh()
 end
 
+-- Returns true when Auto mode also enables snow while resting or inside major towns and cities.
+function Weather.SnowInTowns()
+  return Weather.EnsureDB().snowInTowns == true
+end
+
+-- Enables or disables optional snow in towns and cities during Auto mode.
+function Weather.SetSnowInTowns(on)
+  Weather.EnsureDB().snowInTowns = on and true or false
+  Weather.Refresh()
+end
+
+-- Returns true when optional glossy screen-glass melt and drip droplets are enabled in snow mode.
+function Weather.ScreenDrops()
+  return Weather.EnsureDB().screenDrops == true
+end
+
+-- Hides and clears all screen-glass melt & drip droplets (zero allocations).
+local function ClearAllDrips()
+  for d = 1, CFG.MAX_DRIPS do
+    D.active[d] = false
+    if D.tex[d] then SetTexShown(D.tex[d], false) end
+  end
+end
+
+-- Enables or disables optional glossy screen-glass snowdrops in snow mode.
+function Weather.SetScreenDrops(on)
+  Weather.EnsureDB().screenDrops = on and true or false
+  if not Weather.EnsureDB().screenDrops then ClearAllDrips() end
+end
+
 -- Detects the automatic ambient weather effect for the player's current zone ("snow", "cinders", or "none").
+-- Never applies a blanket seasonal calendar override; town snow only activates when snowInTowns is enabled.
 function Weather.DetectZone()
+  local mapID
   if type(C_Map) == "table" and type(C_Map.GetBestMapForUnit) == "function" then
-    local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
-    mapID = ok and SafeNum(mapID) or nil
+    local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
+    mapID = ok and SafeNum(id) or nil
     if mapID and ZONE_MAP_EFFECT[mapID] then
       return ZONE_MAP_EFFECT[mapID]
     end
   end
+  local subLo, zoneLo
   if type(GetSubZoneText) == "function" then
     local ok, sub = pcall(GetSubZoneText)
     sub = ok and SafeStr(sub) or nil
     if sub then
-      local eff = ZONE_NAME_EFFECT[sub:lower()]
+      subLo = sub:lower()
+      local eff = ZONE_NAME_EFFECT[subLo]
       if eff then return eff end
     end
   end
@@ -426,9 +620,16 @@ function Weather.DetectZone()
     local ok, zone = pcall(GetRealZoneText)
     zone = ok and SafeStr(zone) or nil
     if zone then
-      local eff = ZONE_NAME_EFFECT[zone:lower()]
+      zoneLo = zone:lower()
+      local eff = ZONE_NAME_EFFECT[zoneLo]
       if eff then return eff end
     end
+  end
+  if Weather.SnowInTowns() then
+    if SafeIsResting() then return "snow" end
+    if mapID and TOWN_MAP_IDS[mapID] then return "snow" end
+    if subLo and TOWN_NAMES[subLo] then return "snow" end
+    if zoneLo and TOWN_NAMES[zoneLo] then return "snow" end
   end
   return "none"
 end
@@ -527,7 +728,7 @@ local function IsVisiblyShown(f)
   return EffectiveAlpha(f) > CFG.MIN_ALPHA
 end
 
--- Safely extracts a frame's left, right, top coordinates converted into overlay coordinate space.
+-- Safely extracts a frame's left, right, top coordinates and scale ratio converted into overlay coordinate space.
 local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
   if not IsVisiblyShown(f) then return nil end
   if type(f.GetLeft) ~= "function" or type(f.GetRight) ~= "function" or type(f.GetTop) ~= "function" then
@@ -556,7 +757,7 @@ local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
   if span < 14 or bt < 10 or bt > S.screenH + 4 then return nil end
   if maxSpanFrac and span > S.screenW * maxSpanFrac then return nil end
   if br < 0 or bl > S.screenW then return nil end
-  return bl, br, bt
+  return bl, br, bt, ratio
 end
 
 -- Resets a single snow/ember cap slot and hides all of its mound textures (zero allocations).
@@ -565,11 +766,14 @@ local function ClearCap(cap)
   for k = 1, CFG.BINS do
     bins[k] = 0
     SetTexShown(tex[k], false)
+    SetTexRot(tex[k], 0)
   end
   cap.boxId = nil
   cap.visible = false
   cap.seen = false
   cap.isChat = false
+  cap.shape = "flat"
+  cap.domeDrop = 0
   cap.total = 0
 end
 
@@ -581,25 +785,25 @@ local function ClearAllCaps()
   end
 end
 
--- Hides and clears all screen-glass melt & drip droplets (zero allocations).
-local function ClearAllDrips()
-  for d = 1, CFG.MAX_DRIPS do
-    D.active[d] = false
-    if D.tex[d] then SetTexShown(D.tex[d], false) end
+-- Computes the curved or flat base surface Y height on cap at normalized coordinate t in [-1, 1].
+local function CapBaseY(cap, t)
+  if cap.shape == "dome" and cap.domeDrop > 0 then
+    return cap.top - cap.domeDrop * (t * t)
   end
+  return cap.top
 end
 
--- Picks an X coordinate for a newly spawned top-edge snowflake (gently biased toward visible boxes so narrow UI fills evenly).
+-- Picks an X coordinate for a newly spawned top-edge snowflake (gently biased toward visible boxes).
 local function PickSnowSpawnX()
   local screenW = S.screenW
-  if random() < 0.56 then
+  if random() < 0.68 then
     for _ = 1, CFG.MAX_BOXES do
       S.boxSpawnCursor = S.boxSpawnCursor + 1
       if S.boxSpawnCursor > CFG.MAX_BOXES then S.boxSpawnCursor = 1 end
       local cap = capPool[S.boxSpawnCursor]
       if cap and cap.visible then
         local span = cap.right - cap.left
-        local x = cap.left - 18 + random() * (span + 36)
+        local x = cap.left - 14 + random() * (span + 28)
         if x < 0 then x = x + screenW elseif x > screenW then x = x - screenW end
         return x
       end
@@ -608,52 +812,71 @@ local function PickSnowSpawnX()
   return random() * screenW
 end
 
--- Initializes one ambient snowflake slot across 3 depth layers (far/mid/near) with crystalline texture.
+-- Initializes one ambient snowflake slot across 3 depth layers, 4 sprite variants, and ~18% faster swirling flakes.
 local function SpawnSnowflake(i, initial)
   local r = random()
   local layer, sz, vy, alpha, amp
   if r < 0.34 then
     layer = 1
-    sz = 4.5 + random() * 2.3
+    sz = 5.0 + random() * 2.5
     vy = -(22 + random() * 14)
-    alpha = 0.40 + random() * 0.22
+    alpha = 0.42 + random() * 0.22
     amp = 8 + random() * 10
   elseif r < 0.75 then
     layer = 2
-    sz = 7.5 + random() * 3.0
+    sz = 8.0 + random() * 3.4
     vy = -(36 + random() * 18)
-    alpha = 0.64 + random() * 0.22
+    alpha = 0.66 + random() * 0.22
     amp = 12 + random() * 14
   else
     layer = 3
-    sz = 11.2 + random() * 4.2
+    sz = 11.5 + random() * 4.6
     vy = -(50 + random() * 20)
-    alpha = 0.80 + random() * 0.18
+    alpha = 0.82 + random() * 0.16
     amp = 16 + random() * 18
   end
 
-  local col = SNOW_LAYER_COLORS[layer]
+  local isSwirl = random() < CFG.SWIRL_CHANCE
+  local freq, rotV
+  if isSwirl then
+    vy = vy * (1.45 + random() * 0.55)
+    freq = 3.2 + random() * 2.4
+    amp = 24 + random() * 22
+    rotV = (-4.5 + random() * 9.0)
+  else
+    freq = 0.8 + random() * 1.5
+    rotV = (-1.4 + random() * 2.8) * (layer == 1 and 0.45 or 1.0)
+  end
+
+  local variant = random(1, 4)
+  local q = FLAKE_QUADS[variant]
+  local tints = SNOW_LAYER_TINTS[layer]
+  local col = tints[random(1, #tints)]
   local x = initial and (random() * S.screenW) or PickSnowSpawnX()
   local y = initial and (random() * S.screenH) or (S.screenH + random() * 28)
   local rot = random() * 6.28318
+
   P.active[i] = true
   P.kind[i] = 0
   P.layer[i] = layer
+  P.variant[i] = variant
+  P.swirl[i] = isSwirl
   P.x[i] = x
   P.y[i] = y
-  P.vx[i] = -5 + random() * 10
+  P.vx[i] = -6 + random() * 12
   P.vy[i] = vy
   P.size[i] = sz
   P.phase[i] = random() * 6.28318
-  P.freq[i] = 0.8 + random() * 1.5
+  P.freq[i] = freq
   P.amp[i] = amp
   P.rot[i] = rot
-  P.rotV[i] = (-1.1 + random() * 2.2) * (layer == 1 and 0.4 or 1.0)
+  P.rotV[i] = rotV
   P.alpha[i] = alpha
   P.lastBox[i] = 0
 
   local tex = P.tex[i]
   SetTexArt(tex, TEX_FLAKE, col[1], col[2], col[3], "BLEND")
+  SetTexQuad(tex, q[1], q[2], q[3], q[4])
   tex:SetSize(sz, sz)
   tex:SetAlpha(alpha)
   SetTexRot(tex, rot)
@@ -685,6 +908,8 @@ local function SpawnCinder(i, initial)
   P.active[i] = true
   P.kind[i] = isAsh and 2 or 0
   P.layer[i] = layer
+  P.variant[i] = 4
+  P.swirl[i] = false
   P.x[i] = x
   P.y[i] = y
   P.vx[i] = 10 + random() * 24
@@ -700,9 +925,12 @@ local function SpawnCinder(i, initial)
 
   local tex = P.tex[i]
   if isAsh then
+    local q = FLAKE_QUADS[4]
     SetTexArt(tex, TEX_FLAKE, col[1], col[2], col[3], "BLEND")
+    SetTexQuad(tex, q[1], q[2], q[3], q[4])
   else
     SetTexArt(tex, TEX_EMBER, col[1], col[2], col[3], "ADD")
+    SetTexQuad(tex, 0, 1, 0, 1)
   end
   tex:SetSize(sz, sz)
   tex:SetAlpha(alpha)
@@ -719,9 +947,12 @@ local function LaunchBurst(x, y, strength, isEmber)
   local sz = isEmber and (7.5 + random() * 6.0) or (7.0 + random() * 6.5)
   local rot = random() * 6.28318
   local life = isEmber and (0.55 + random() * 0.45) or (0.50 + random() * 0.48)
+  local variant = random(1, 4)
   P.active[i] = true
   P.kind[i] = 1
   P.layer[i] = isEmber and 2 or 3
+  P.variant[i] = variant
+  P.swirl[i] = false
   P.x[i] = x
   P.y[i] = y
   P.vx[i] = (-75 + random() * 150) * strength
@@ -737,8 +968,11 @@ local function LaunchBurst(x, y, strength, isEmber)
   if isEmber then
     local col = EMBER_COLORS[random(1, #EMBER_COLORS)]
     SetTexArt(tex, TEX_EMBER, col[1], col[2], col[3], "ADD")
+    SetTexQuad(tex, 0, 1, 0, 1)
   else
+    local q = FLAKE_QUADS[variant]
     SetTexArt(tex, TEX_FLAKE, 0.96, 0.99, 1.00, "BLEND")
+    SetTexQuad(tex, q[1], q[2], q[3], q[4])
   end
   tex:SetSize(sz, sz)
   tex:SetAlpha(0.94)
@@ -747,26 +981,29 @@ local function LaunchBurst(x, y, strength, isEmber)
   SetTexShown(tex, true)
 end
 
--- Spawns one subtle translucent melt & drip droplet on the screen glass in snow mode (zero allocations).
+-- Spawns one optional glossy screen-glass droplet using weather_drop.tga when screenDrops is enabled (zero allocations).
 local function TrySpawnDrip(x, y)
+  if not Weather.ScreenDrops() then return false end
   for d = 1, CFG.MAX_DRIPS do
     if not D.active[d] then
-      local w = 5.5 + random() * 2.5
-      local a = 0.28 + random() * 0.16
+      local w = 11.0 + random() * 4.5
+      local a = 0.62 + random() * 0.22
       D.active[d] = true
       D.x[d] = x
       D.y[d] = y
       D.vy[d] = 0
       D.age[d] = 0
-      D.meltDur[d] = 0.45 + random() * 0.40
-      D.maxAge[d] = 2.4 + random() * 1.8
+      D.pauseDur[d] = 0.35 + random() * 0.15
+      D.maxAge[d] = 2.6 + random() * 1.8
       D.baseW[d] = w
       D.alpha[d] = a
       local tex = D.tex[d]
-      SetTexArt(tex, TEX_EMBER, 0.85, 0.94, 1.00, "BLEND")
-      tex:SetSize(w, w)
-      tex:SetAlpha(a * 0.5)
-      tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - w * 0.5, y - w * 0.5)
+      SetTexArt(tex, TEX_DROP, 0.94, 0.98, 1.00, "BLEND")
+      SetTexQuad(tex, 0, 1, 0.58, 1.0)
+      local h = w * 0.85
+      tex:SetSize(w * 0.65, h)
+      tex:SetAlpha(a * 0.35)
+      tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - w * 0.325, y - h * 0.5)
       SetTexShown(tex, true)
       return true
     end
@@ -774,59 +1011,65 @@ local function TrySpawnDrip(x, y)
   return false
 end
 
--- Updates a cap slot's smooth continuous snow-drift ribbon textures and cached total height (zero allocations).
+-- Updates a cap slot's hit-driven snow dune ribbons (or ember glow), conforming to flat or curved dome profiles.
 local function RenderCap(cap)
   local span = cap.right - cap.left
   if span <= 0 then return end
   local binsN = CFG.BINS
   local bins, tex = cap.bins, cap.tex
   local isCinder = (S.activeEffect == "cinders")
+  local isDome = (cap.shape == "dome" and cap.domeDrop > 0)
   local overhang = isCinder and 1.4 or 2.0
-  local top = cap.top - overhang
   local total = 0
   for k = 1, binsN do total = total + bins[k] end
   cap.total = total
 
-  -- Adapt active segment count to box width so narrow frames get a sleek cap instead of cramped overlap.
+  -- Use enough segments on curved domes so even narrow bells follow the dome contour smoothly.
   local segs
-  if span <= 48 then
-    segs = 1
-  elseif span <= 80 then
-    segs = 3
+  if isDome then
+    segs = floor(span / 6 + 0.5)
+    if segs < 7 then segs = 7 elseif segs > binsN then segs = binsN end
+  elseif span <= 56 then
+    segs = 4
   else
-    segs = floor(span / 22 + 0.5)
+    segs = floor(span / 14 + 0.5)
     if segs < 4 then segs = 4 elseif segs > binsN then segs = binsN end
   end
 
   local glowPulse = isCinder and (0.78 + 0.22 * sin(S.simTime * 3.1 + cap.seed)) or 1.0
   local ov = S.overlay
-  local segW = segs == 1 and span or min(span, (span / segs) * 2.35)
-  local travel = span - segW
+  -- Moderate overlap joins adjacent snowy bins smoothly while keeping unhit bare stretches empty.
+  local segW = min(span, (span / segs) * (isDome and 1.55 or 1.65))
+  local minH = isCinder and 0.25 or CFG.MIN_RENDER_H
 
   for s = 1, segs do
-    local h
-    if segs == 1 then
-      h = total / binsN
-    else
-      local u = (s - 0.5) / segs
-      local pos = 1 + u * (binsN - 1)
-      local i0 = floor(pos)
-      local i1 = i0 < binsN and (i0 + 1) or binsN
-      local frac = pos - i0
-      h = bins[i0] * (1 - frac) + bins[i1] * frac
-    end
+    local u = (s - 0.5) / segs
+    local binIdx = floor(u * binsN) + 1
+    if binIdx < 1 then binIdx = 1 elseif binIdx > binsN then binIdx = binsN end
+    local h = bins[binIdx]
     local t = tex[s]
-    if h >= 0.30 then
-      local drawH = isCinder and (h * 1.15 + 2.0) or (h * 1.05 + 2.2)
-      local x = segs == 1 and cap.left or (cap.left + travel * ((s - 1) / (segs - 1)))
+    if h > minH then
+      local drawH = isCinder and (h * 1.15 + 1.8) or (h * 1.05 + 1.8)
+      local cx = cap.left + u * span
+      local x = cx - segW * 0.5
+      if x < cap.left - 1 then x = cap.left - 1 end
+      if x + segW > cap.right + 1 then x = cap.right + 1 - segW end
+      local normT = u * 2 - 1
+      local baseY = CapBaseY(cap, normT) - overhang
       t:SetSize(segW, drawH)
-      t:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", x, top)
+      t:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", x, baseY)
+      if isDome then
+        local tilt = Clamp(atan(-4.0 * cap.domeDrop * normT / span), -0.55, 0.55)
+        SetTexRot(t, tilt)
+      else
+        SetTexRot(t, 0)
+      end
       if isCinder then
         local a = Clamp(h / CFG.MAX_EMBER_H, 0.15, 1.0) * 0.34 * glowPulse
         t:SetAlpha(a)
       else
-        local a = h < 2.0 and (0.42 + 0.54 * (h / 2.0)) or 0.96
-        t:SetAlpha(a)
+        local a = h < 2.2 and (0.38 + 0.58 * ((h - minH) / (2.2 - minH))) or 0.96
+        t:SetAlpha(Clamp(a, 0.30, 0.96))
       end
       SetTexShown(t, true)
     else
@@ -848,6 +1091,7 @@ local function ConfigureCapArt(isCinder)
       else
         SetTexArt(tex[k], TEX_MOUND, 1.00, 1.00, 1.00, "BLEND")
       end
+      SetTexQuad(tex[k], 0, 1, 0, 1)
     end
   end
 end
@@ -877,16 +1121,19 @@ local function IsDuplicateRect(bl, br, bt, checkCaps)
 end
 
 -- Records one discovered external rect into extPool when space permits and it is not a duplicate.
-local function AddExternalRect(id, bl, br, bt, isChat)
+local function AddExternalRect(id, bl, br, bt, isChat, frameRef, topPad, unitToken)
   if S.extCount >= CFG.MAX_EXT_BOXES then return false end
   if IsDuplicateRect(bl, br, bt, true) then return false end
   S.extCount = S.extCount + 1
   local slot = extPool[S.extCount]
   slot.id = id
+  slot.frame = frameRef
   slot.left = bl
   slot.right = br
   slot.top = bt
+  slot.topPad = topPad or 0
   slot.isChat = isChat and true or false
+  slot.unit = unitToken
   return true
 end
 
@@ -914,7 +1161,7 @@ local function IsPaintedTexture(tex)
     local okH, h = pcall(tex.GetHeight, tex)
     w = okW and SafeNum(w) or nil
     h = okH and SafeNum(h) or nil
-    if not (w and h and w >= 2 and h >= 2) then return false end
+    if w ~= nil and h ~= nil and (w < 2 or h < 2) then return false end
   end
   if type(tex.GetVertexColor) == "function" then
     local okV, _, _, _, va = pcall(tex.GetVertexColor, tex)
@@ -939,17 +1186,17 @@ local HasVisiblePaintedVisual
 -- Checks vararg regions returned by frame:GetRegions() without allocating a table.
 local function HasPaintedRegionVararg(...)
   local n = select("#", ...)
-  if n > 32 then n = 32 end
+  if n > 36 then n = 36 end
   for i = 1, n do
     if IsPaintedTexture(select(i, ...)) then return true end
   end
   return false
 end
 
--- Checks vararg child frames returned by frame:GetChildren() up to depth 2 without allocating a table.
+-- Checks vararg child frames returned by frame:GetChildren() up to depth 3 without allocating a table.
 local function HasPaintedChildVararg(depth, ...)
   local n = select("#", ...)
-  if n > 24 then n = 24 end
+  if n > 32 then n = 32 end
   for i = 1, n do
     local child = select(i, ...)
     if IsVisiblyShown(child) and HasVisiblePaintedVisual(child, depth) then
@@ -967,7 +1214,8 @@ local function PollFrameChildren()
   return HasPaintedChildVararg(S.visDepth, S.visFrame:GetChildren())
 end
 
--- Read-only visual check: confirms an external UI frame has at least one visible painted texture, StatusBar, or Minimap.
+-- Read-only visual check: confirms an external UI frame has a visible painted texture, StatusBar, or Minimap
+-- directly or within up to 3 levels of visible child frames (never scans UIParent children).
 HasVisiblePaintedVisual = function(frame, depth)
   if not IsVisiblyShown(frame) then return false end
   if type(frame.GetObjectType) == "function" then
@@ -987,7 +1235,7 @@ HasVisiblePaintedVisual = function(frame, depth)
     if okR and found then return true end
   end
   local d = depth or 0
-  if d < 2 and type(frame.GetChildren) == "function" then
+  if d < 3 and type(frame.GetChildren) == "function" then
     S.visFrame = frame
     S.visDepth = d + 1
     local okC, found = pcall(PollFrameChildren)
@@ -1011,18 +1259,97 @@ local function SafeUnitExists(unit)
 end
 
 -- Tries to add a visually verified global named frame (read-only) to extPool.
-local function TryExternalGlobal(name, idPrefix, isChat)
+local function TryExternalGlobal(name, idPrefix, isChat, unitToken)
   if S.extCount >= CFG.MAX_EXT_BOXES or IsRadarName(name) then return false end
   local f = _G[name]
   if not IsFrameObj(f) then return false end
   local bl, br, bt = ReadFrameBounds(f, 2, 0, 0.72)
   if not bl then return false end
   if not HasVisiblePaintedVisual(f, 0) then return false end
-  return AddExternalRect(idPrefix or name, bl, br, bt, isChat)
+  return AddExternalRect(idPrefix or name, bl, br, bt, isChat, f, 0, unitToken)
 end
 
--- Returns true when an action/stance/pet button is visibly occupied (via HasAction or visible painted icon texture).
-local function IsOccupiedActionButton(btn, iconName, checkAction)
+-- Computes the outer chat top edge above visible chat tabs / GeneralDockManager so snow never cuts below tabs.
+local function LiftChatTopAboveTabs(bl, br, bt)
+  local top = bt
+  for i = 1, #EXT_CHAT_TABS do
+    local tab = _G[EXT_CHAT_TABS[i]]
+    if IsFrameObj(tab) then
+      local tl, tr, tt = ReadFrameBounds(tab, 0, 0, 0.75)
+      if tl and tr >= bl - 24 and tl <= br + 24 and tt > top and (tt - bt) <= 56 then
+        top = tt + 2
+      end
+    end
+  end
+  return top
+end
+
+-- Discovers the outer chat frame (preferring Flare/ElvUI outer panel or lifting ChatFrame1 above its tab dock).
+local function DiscoverChatBox()
+  for i = 1, #EXT_CHAT_CONTAINERS do
+    local name = EXT_CHAT_CONTAINERS[i]
+    if not IsRadarName(name) then
+      local f = _G[name]
+      if IsFrameObj(f) then
+        local bl, br, bt = ReadFrameBounds(f, 2, 0, 0.72)
+        if bl and HasVisiblePaintedVisual(f, 0) then
+          local outerTop = LiftChatTopAboveTabs(bl, br, bt)
+          return AddExternalRect("ext.chat", bl, br, outerTop, true, f, outerTop - bt, nil)
+        end
+      end
+    end
+  end
+
+  local cf = _G.ChatFrame1
+  if IsFrameObj(cf) and type(cf.GetParent) == "function" then
+    local okP, parent = pcall(cf.GetParent, cf)
+    if okP and IsFrameObj(parent) and parent ~= UIParent and parent ~= WorldFrame then
+      local okN, pName
+      if type(parent.GetName) == "function" then okN, pName = pcall(parent.GetName, parent) end
+      pName = okN and SafeStr(pName) or nil
+      if not IsRadarName(pName) then
+        local bl, br, bt = ReadFrameBounds(parent, 2, 0, 0.65)
+        if bl and HasVisiblePaintedVisual(parent, 0) then
+          local outerTop = LiftChatTopAboveTabs(bl, br, bt)
+          return AddExternalRect("ext.chat", bl, br, outerTop, true, parent, outerTop - bt, nil)
+        end
+      end
+    end
+  end
+
+  for i = 1, #EXT_CHAT_BASE do
+    local name = EXT_CHAT_BASE[i]
+    local f = _G[name]
+    if IsFrameObj(f) then
+      local bl, br, bt = ReadFrameBounds(f, 2, 0, 0.72)
+      if bl and HasVisiblePaintedVisual(f, 0) then
+        local outerTop = LiftChatTopAboveTabs(bl, br, bt)
+        return AddExternalRect("ext.chat", bl, br, outerTop, true, f, outerTop - bt, nil)
+      end
+    end
+  end
+  return false
+end
+
+-- Resolves an action button's slot number safely via btn.action, ActionButton_CalculateAction, or GetAttribute("action").
+local function ResolveActionSlot(btn)
+  local slot = SafeNum(btn.action)
+  if slot and slot > 0 then return slot end
+  if type(ActionButton_CalculateAction) == "function" then
+    local okC, calc = pcall(ActionButton_CalculateAction, btn)
+    slot = okC and SafeNum(calc) or nil
+    if slot and slot > 0 then return slot end
+  end
+  if type(btn.GetAttribute) == "function" then
+    local okA, attr = pcall(btn.GetAttribute, btn, "action")
+    slot = okA and SafeNum(attr) or nil
+    if slot and slot > 0 then return slot end
+  end
+  return nil
+end
+
+-- Returns true when an action, stance, pet, bag, or micro button is visibly occupied (icon texture OR HasAction).
+local function IsOccupiedActionButton(btn, iconName, kind)
   if type(btn.GetWidth) == "function" and type(btn.GetHeight) == "function" then
     local okW, w = pcall(btn.GetWidth, btn)
     local okH, h = pcall(btn.GetHeight, btn)
@@ -1031,12 +1358,22 @@ local function IsOccupiedActionButton(btn, iconName, checkAction)
     if w and (w < 14 or w > 120) then return false end
     if h and (h < 14 or h > 120) then return false end
   end
-  if checkAction and type(HasAction) == "function" then
-    local slot = SafeNum(btn.action)
-    if slot == nil and type(btn.GetAttribute) == "function" then
-      local okA, attr = pcall(btn.GetAttribute, btn, "action")
-      slot = okA and SafeNum(attr) or nil
+
+  local ico = (IsFrameObj(btn.icon) and btn.icon)
+    or (IsFrameObj(btn.Icon) and btn.Icon)
+    or (iconName and _G[iconName])
+  if IsPaintedTexture(ico) then return true end
+
+  if kind == "chrome" then
+    if type(btn.GetNormalTexture) == "function" then
+      local okN, nt = pcall(btn.GetNormalTexture, btn)
+      if okN and IsPaintedTexture(nt) then return true end
     end
+    return HasVisiblePaintedVisual(btn, 1)
+  end
+
+  if kind == "action" and type(HasAction) == "function" then
+    local slot = ResolveActionSlot(btn)
     if slot ~= nil then
       local okH, has = pcall(HasAction, slot)
       if okH then
@@ -1044,15 +1381,14 @@ local function IsOccupiedActionButton(btn, iconName, checkAction)
           local okS, sec = pcall(issecretvalue, has)
           if okS and sec then return false end
         end
-        return has == true or has == 1
+        if has == true or has == 1 then return true end
       end
     end
   end
-  local ico = btn.icon or btn.Icon or (iconName and _G[iconName])
-  return IsPaintedTexture(ico)
+  return false
 end
 
--- Synthesizes clean horizontal action bar row rects strictly from visible occupied action buttons (zero allocations).
+-- Synthesizes clean horizontal action/bag/micro bar row rects strictly from visible occupied buttons (zero allocations).
 local function DiscoverActionBars()
   local n = 0
   local bL, bR, bT, bW, bIdx = BTN.l, BTN.r, BTN.t, BTN.w, BTN.idx
@@ -1062,7 +1398,7 @@ local function DiscoverActionBars()
     local btn = _G[spec.name]
     if IsFrameObj(btn) then
       local bl, br, bt = ReadFrameBounds(btn, 0, 0, 0.25)
-      if bl and IsOccupiedActionButton(btn, spec.iconName, spec.checkAction) then
+      if bl and IsOccupiedActionButton(btn, spec.iconName, spec.kind) then
         local dup = false
         for j = 1, n do
           if abs(bL[j] - bl) <= 4 and abs(bT[j] - bt) <= 4 then
@@ -1132,18 +1468,18 @@ local function DiscoverActionBars()
           runW = runW + bW[k]
           runCount = runCount + 1
         else
-          if runCount >= 2 and (runR - runL) >= 44 and rowNum < CFG.MAX_EXT_BOXES then
+          if runCount >= 2 and (runR - runL) >= 40 and rowNum < CFG.MAX_EXT_BOXES then
             rowNum = rowNum + 1
-            AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runT, false)
+            AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runT, false, nil, 0, nil)
           end
           runL, runR, runT = bL[k], bR[k], bT[k]
           runW, runCount = bW[k], 1
         end
       end
 
-      if runCount >= 2 and (runR - runL) >= 44 and rowNum < CFG.MAX_EXT_BOXES then
+      if runCount >= 2 and (runR - runL) >= 40 and rowNum < CFG.MAX_EXT_BOXES then
         rowNum = rowNum + 1
-        AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runT, false)
+        AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runT, false, nil, 0, nil)
       end
     end
 
@@ -1156,53 +1492,56 @@ local function DiscoverExternalBoxes()
   S.extCount = 0
   if not Weather.IncludeGameUI() then return end
 
-  -- 1. Chat window (Flare UI / custom wrapper / Blizzard ChatFrame1). Only one visually verified top edge is kept.
-  local gotChat = false
-  for i = 1, #EXT_CHAT_NAMES do
-    if TryExternalGlobal(EXT_CHAT_NAMES[i], "ext.chat", true) then
-      gotChat = true
-      break
-    end
-  end
-  if not gotChat and IsFrameObj(_G.ChatFrame1) and type(_G.ChatFrame1.GetParent) == "function" then
-    local okP, parent = pcall(_G.ChatFrame1.GetParent, _G.ChatFrame1)
-    if okP and IsFrameObj(parent) and parent ~= UIParent and parent ~= WorldFrame then
-      local okN, pName
-      if type(parent.GetName) == "function" then okN, pName = pcall(parent.GetName, parent) end
-      pName = okN and SafeStr(pName) or nil
-      if not IsRadarName(pName) then
-        local bl, br, bt = ReadFrameBounds(parent, 2, 0, 0.65)
-        if bl and HasVisiblePaintedVisual(parent, 0) then
-          AddExternalRect("ext.chat", bl, br, bt, true)
-        end
-      end
-    end
-  end
+  -- 1. Outer Chat window (snapped above General/tab dock so snow never cuts into text below tabs).
+  DiscoverChatBox()
 
-  -- 2. Action bars: strictly synthesized from visible occupied action buttons clustered by contiguous Y rows.
+  -- 2. Action bars, stance/pet bars, bag bar, and micro bar synthesized strictly from occupied visible buttons.
   DiscoverActionBars()
 
-  -- 3. Quest tracker, minimap, existing unit frames (Player/Target/Focus/Pet), and damage meters.
+  -- 3. Quest tracker, minimap, existing unit frames (Player/Target/Focus/Pet), damage meters, bags, and popups.
   for i = 1, #EXT_QUEST_NAMES do
-    if TryExternalGlobal(EXT_QUEST_NAMES[i], "ext.quest", false) then break end
+    if TryExternalGlobal(EXT_QUEST_NAMES[i], "ext.quest", false, nil) then break end
   end
   for i = 1, #EXT_MINIMAP_NAMES do
-    if TryExternalGlobal(EXT_MINIMAP_NAMES[i], "ext.minimap", false) then break end
+    if TryExternalGlobal(EXT_MINIMAP_NAMES[i], "ext.minimap", false, nil) then break end
   end
   unitFound.player, unitFound.target, unitFound.focus, unitFound.pet = false, false, false, false
   for i = 1, #EXT_UNIT_SPECS do
     local sp = EXT_UNIT_SPECS[i]
     if not unitFound[sp.unit] and SafeUnitExists(sp.unit) then
-      if TryExternalGlobal(sp.name, nil, false) then
+      if TryExternalGlobal(sp.name, nil, false, sp.unit) then
         unitFound[sp.unit] = true
       end
     end
   end
-  for i = 1, #EXT_METER_NAMES do TryExternalGlobal(EXT_METER_NAMES[i], nil, false) end
+  for i = 1, #EXT_METER_NAMES do TryExternalGlobal(EXT_METER_NAMES[i], nil, false, nil) end
+  for i = 1, #EXT_BAG_NAMES do TryExternalGlobal(EXT_BAG_NAMES[i], nil, false, nil) end
+  for i = 1, #EXT_POPUP_NAMES do TryExternalGlobal(EXT_POPUP_NAMES[i], nil, false, nil) end
+end
+
+-- Resolves the surface shape ("flat" or "dome") and scaled domeDrop for a registered Grand weather box.
+local function ResolveBoxShape(box, ratio)
+  local shape = SafeStr(box.shape)
+  local f = box.frame
+  if not shape and IsFrameObj(f) then
+    shape = SafeStr(f._weatherShape)
+  end
+  if not shape and box.id == "notifier.bell" then
+    shape = "dome"
+  end
+  if shape ~= "dome" then
+    return "flat", 0
+  end
+  local drop = SafeNum(box.domeDrop)
+  if drop == nil and IsFrameObj(f) then
+    drop = SafeNum(f._weatherDomeDrop)
+  end
+  drop = Clamp(drop or CFG.DEFAULT_DOME_DROP, 0, 40) * (ratio or 1.0)
+  return "dome", drop
 end
 
 -- Assigns or updates one active cap slot in capPool (zero allocations).
-local function UpsertCap(boxId, bl, br, bt, isChat)
+local function UpsertCap(boxId, bl, br, bt, isChat, shape, domeDrop)
   local slot
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
@@ -1219,6 +1558,8 @@ local function UpsertCap(boxId, bl, br, bt, isChat)
     slot.right = br
     slot.top = bt
     slot.isChat = isChat and true or false
+    slot.shape = shape or "flat"
+    slot.domeDrop = domeDrop or 0
     slot.visible = true
     slot.seen = true
   end
@@ -1234,8 +1575,11 @@ local function SyncCaps(runDiscovery)
   for b = 1, #boxes do
     local box = boxes[b]
     if not IsRadarName(box.id) then
-      local bl, br, bt = ReadFrameBounds(box.frame, box.insetX, box.topOffset, nil)
-      if bl then UpsertCap(box.id, bl, br, bt, false) end
+      local bl, br, bt, ratio = ReadFrameBounds(box.frame, box.insetX, box.topOffset, nil)
+      if bl then
+        local shape, domeDrop = ResolveBoxShape(box, ratio)
+        UpsertCap(box.id, bl, br, bt, false, shape, domeDrop)
+      end
     end
   end
 
@@ -1243,7 +1587,20 @@ local function SyncCaps(runDiscovery)
     if runDiscovery then DiscoverExternalBoxes() end
     for e = 1, S.extCount do
       local ex = extPool[e]
-      if ex.id then UpsertCap(ex.id, ex.left, ex.right, ex.top, ex.isChat) end
+      if ex.id then
+        if ex.frame then
+          -- Live-track visibility, UnitExists, and moved bounds every tick so closed bags/popups clear immediately.
+          if (not ex.unit or SafeUnitExists(ex.unit)) then
+            local bl, br, bt = ReadFrameBounds(ex.frame, 2, ex.topPad, 0.72)
+            if bl then
+              ex.left, ex.right, ex.top = bl, br, bt
+              UpsertCap(ex.id, bl, br, bt, ex.isChat, "flat", 0)
+            end
+          end
+        else
+          UpsertCap(ex.id, ex.left, ex.right, ex.top, ex.isChat, "flat", 0)
+        end
+      end
     end
   end
 
@@ -1283,13 +1640,15 @@ local function OnShake(id, strength)
     local oldH = bins[k]
     if oldH > 0 or (isCinder and launched < chunks and (k % 2 == 1)) then
       if launched < chunks and (isCinder or oldH >= 0.35) then
-        local cx = target.left + (k - 0.5) * binW
-        LaunchBurst(cx, target.top + oldH * 0.45, s, isCinder)
+        local u = (k - 0.5) / binsN
+        local cx = target.left + u * span
+        local baseY = CapBaseY(target, u * 2 - 1)
+        LaunchBurst(cx, baseY + oldH * 0.45, s, isCinder)
         launched = launched + 1
       end
       if oldH > 0 then
         local nh = oldH * (1 - dropFrac)
-        if nh < 0.30 then nh = 0 end
+        if nh < CFG.MIN_RENDER_H then nh = 0 end
         bins[k] = nh
       end
     end
@@ -1348,124 +1707,170 @@ local function PollChatTyping()
   end
 end
 
--- Advances screen-glass melt & drip droplets during snow mode (zero allocations).
+-- Updates smooth periodic wind gusts (every ~7-14s a gust ramps up diagonally and fades back down).
+local function StepWind(dt)
+  local ambient = 10.0 * sin(S.simTime * 0.24) + 5.5 * sin(S.simTime * 0.63)
+  if S.gustDur > 0 then
+    S.gustAge = S.gustAge + dt
+    if S.gustAge >= S.gustDur then
+      S.gustDur = 0
+      S.gustAge = 0
+      S.gustX = 0
+      S.gustTimer = 7.0 + random() * 7.0
+    else
+      local env = sin(3.14159265 * (S.gustAge / S.gustDur))
+      S.gustX = S.gustDir * S.gustPeak * (env * env)
+    end
+  else
+    S.gustX = 0
+    S.gustTimer = S.gustTimer - dt
+    if S.gustTimer <= 0 then
+      S.gustDur = 2.6 + random() * 1.8
+      S.gustAge = 0
+      S.gustDir = random() < 0.5 and -1 or 1
+      S.gustPeak = 68.0 + random() * 54.0
+    end
+  end
+  S.windX = ambient + S.gustX
+  return S.windX, S.gustX
+end
+
+-- Advances optional glossy screen-glass droplets (bloom/pause ~0.35s, then gravity drip with elongating wet streak).
 local function StepDrips(dt)
   local ov = S.overlay
   local dActive, dTex, dX, dY, dVY = D.active, D.tex, D.x, D.y, D.vy
-  local dAge, dMaxAge, dMeltDur, dBaseW, dAlpha = D.age, D.maxAge, D.meltDur, D.baseW, D.alpha
+  local dAge, dMaxAge, dPauseDur, dBaseW, dAlpha = D.age, D.maxAge, D.pauseDur, D.baseW, D.alpha
   for d = 1, CFG.MAX_DRIPS do
     if dActive[d] then
       local age = dAge[d] + dt
-      if age >= dMaxAge[d] or dY[d] < -20 then
+      if age >= dMaxAge[d] or dY[d] < -32 then
         dActive[d] = false
         SetTexShown(dTex[d], false)
       else
         dAge[d] = age
-        local meltT = dMeltDur[d]
+        local pauseT = dPauseDur[d]
         local tex = dTex[d]
         local w = dBaseW[d]
-        local h = w
-        local a = dAlpha[d]
-        if age < meltT then
-          local f = age / meltT
-          w = dBaseW[d] * (1.0 - 0.12 * f)
-          h = dBaseW[d] * (1.0 + 0.35 * f)
-          a = dAlpha[d] * (0.55 + 0.45 * f)
+        local h, a, v0
+        if age < pauseT then
+          -- Smooth flake-to-droplet bloom & brief cling pause on glass
+          local f = age / pauseT
+          local ease = f * (2 - f)
+          w = dBaseW[d] * (0.65 + 0.35 * ease)
+          h = dBaseW[d] * (0.85 + 0.55 * ease)
+          v0 = 0.58 - 0.16 * ease
+          a = dAlpha[d] * (0.35 + 0.65 * ease)
         else
-          local slideAge = age - meltT
-          local vy = min(44.0, dVY[d] + 19.0 * dt)
+          -- Slowly drip downward with gravity acceleration, revealing tapering wet streak above the bead
+          local slideAge = age - pauseT
+          local vy = min(58.0, dVY[d] + 24.0 * dt)
           dVY[d] = vy
           dY[d] = dY[d] - vy * dt
-          w = dBaseW[d] * 0.84
-          h = dBaseW[d] * (1.35 + min(0.75, slideAge * 0.32))
-          local remain = (dMaxAge[d] - age) / (dMaxAge[d] - meltT)
-          if remain < 0.38 then a = dAlpha[d] * (remain / 0.38) end
+          w = dBaseW[d] * 0.94
+          local streakReveal = min(1.0, slideAge * 1.45)
+          v0 = 0.42 * (1.0 - streakReveal)
+          h = dBaseW[d] * (1.40 + 0.85 * streakReveal + min(0.95, slideAge * 0.36))
+          local remain = (dMaxAge[d] - age) / (dMaxAge[d] - pauseT)
+          a = remain < 0.35 and (dAlpha[d] * (remain / 0.35)) or dAlpha[d]
         end
+        SetTexQuad(tex, 0, 1, v0, 1.0)
         tex:SetSize(w, h)
         tex:SetAlpha(a)
-        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", dX[d] - w * 0.5, dY[d] - h * 0.5)
+        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", dX[d] - w * 0.5, dY[d] - h * 0.25)
       end
     end
   end
 end
 
--- Advances snow mode particles, landings with depth slip-past, bursts, and snowbank smoothing (zero allocations).
-local function StepSnow(dt, inten, windX)
+-- Advances snow mode particles, direct hit-only snow dunes with angle-of-repose slumping, bursts, and optional drips.
+local function StepSnow(dt, inten, windX, gustX)
   local ov, screenW, screenH = S.overlay, S.screenW, S.screenH
   local binsN, maxBoxes, maxPileH = CFG.BINS, CFG.MAX_BOXES, CFG.MAX_PILE_H
-  local pActive, pTex, pLayer = P.active, P.tex, P.layer
+  local pActive, pTex, pLayer, pSwirl = P.active, P.tex, P.layer, P.swirl
   local pX, pY, pVX, pVY = P.x, P.y, P.vx, P.vy
   local pSize, pPhase, pFreq, pAmp = P.size, P.phase, P.freq, P.amp
   local pRot, pRotV, pAlpha, pLastBox = P.rot, P.rotV, P.alpha, P.lastBox
+  local dropsEnabled = Weather.ScreenDrops()
 
-  S.dripCooldown = S.dripCooldown - dt * inten
+  if dropsEnabled then
+    S.dripCooldown = S.dripCooldown - dt * inten
+  end
+
   for i = 1, S.ambientCount do
     if pActive[i] then
       local ph = pPhase[i] + pFreq[i] * dt
       pPhase[i] = ph
       local oldY = pY[i]
       local layer = pLayer[i]
-      local windMul = layer == 1 and 0.45 or (layer == 2 and 0.85 or 1.25)
-      local nx = pX[i] + (pVX[i] + windX * windMul + sin(ph) * pAmp[i]) * dt
-      local ny = oldY + pVY[i] * dt
+      local windMul = layer == 1 and 0.45 or (layer == 2 and 0.88 or 1.32)
+      local wobbleX = sin(ph) * pAmp[i]
+      local vyStep = pVY[i]
+      if pSwirl[i] then
+        -- Helical vortex wobble on swirling faster flakes
+        wobbleX = wobbleX + 0.55 * cos(ph * 1.9 + i) * pAmp[i]
+        vyStep = vyStep * (1.0 + 0.14 * sin(ph * 1.6))
+      end
+      local nx = pX[i] + (pVX[i] + windX * windMul + wobbleX) * dt
+      local ny = oldY + vyStep * dt
       if nx < 0 then nx = nx + screenW elseif nx > screenW then nx = nx - screenW end
 
-      if layer == 3 and S.dripCooldown <= 0 and ny > screenH * 0.22 and ny < screenH * 0.88 then
+      if dropsEnabled and layer == 3 and S.dripCooldown <= 0 and ny > screenH * 0.24 and ny < screenH * 0.88 then
         if TrySpawnDrip(nx, ny) then
-          S.dripCooldown = 2.6 + random() * 2.4
+          S.dripCooldown = 3.4 + random() * 3.4
+          SpawnSnowflake(i, false)
+          ny = -999
         else
-          S.dripCooldown = 1.2
+          S.dripCooldown = 1.5
         end
       end
 
-      local landed = false
-      for c = 1, maxBoxes do
-        local cap = capPool[c]
-        if cap.visible and pLastBox[i] ~= c and nx >= cap.left and nx <= cap.right then
-          local span = cap.right - cap.left
-          local bin = floor((nx - cap.left) / span * binsN) + 1
-          if bin < 1 then bin = 1 elseif bin > binsN then bin = binsN end
-          local bins = cap.bins
-          local surfaceY = cap.top + bins[bin]
-          if oldY >= cap.top - 3 and ny <= surfaceY then
-            pLastBox[i] = c
-            local catchProb = SNOW_LAYER_CATCH[layer] or 0.45
-            if bins[bin] > maxPileH * 0.75 then catchProb = catchProb * 0.28 end
-            if random() < catchProb then
-              local add = (layer == 3 and 1.9 or (layer == 2 and 1.5 or 1.1))
-              bins[bin] = min(maxPileH, bins[bin] + add)
-              if bin > 1 then bins[bin - 1] = min(maxPileH, bins[bin - 1] + add * 0.72) end
-              if bin < binsN then bins[bin + 1] = min(maxPileH, bins[bin + 1] + add * 0.72) end
-              if bin > 2 then bins[bin - 2] = min(maxPileH, bins[bin - 2] + add * 0.42) end
-              if bin < binsN - 1 then bins[bin + 2] = min(maxPileH, bins[bin + 2] + add * 0.42) end
-              if bin > 3 then bins[bin - 3] = min(maxPileH, bins[bin - 3] + add * 0.18) end
-              if bin < binsN - 2 then bins[bin + 3] = min(maxPileH, bins[bin + 3] + add * 0.18) end
-              landed = true
-              break
+      if ny > -900 then
+        local landed = false
+        for c = 1, maxBoxes do
+          local cap = capPool[c]
+          if cap.visible and pLastBox[i] ~= c and nx >= cap.left and nx <= cap.right then
+            local span = cap.right - cap.left
+            local u = (nx - cap.left) / span
+            local bin = floor(u * binsN) + 1
+            if bin < 1 then bin = 1 elseif bin > binsN then bin = binsN end
+            local bins = cap.bins
+            local baseY = CapBaseY(cap, u * 2 - 1)
+            local surfaceY = baseY + bins[bin]
+            if oldY >= baseY - 4 and ny <= surfaceY then
+              pLastBox[i] = c
+              local catchProb = SNOW_LAYER_CATCH[layer] or 0.50
+              if bins[bin] > maxPileH * 0.78 then catchProb = catchProb * 0.30 end
+              if random() < catchProb then
+                -- True hit-driven buildup: add snow directly to the exact hit bin (no flat global spread).
+                local add = layer == 3 and 2.8 or (layer == 2 and 2.2 or 1.6)
+                bins[bin] = min(maxPileH, bins[bin] + add)
+                landed = true
+                break
+              end
             end
           end
         end
-      end
 
-      if landed or ny < -16 then
-        SpawnSnowflake(i, false)
-      else
-        pX[i] = nx
-        pY[i] = ny
-        local rot = pRot[i] + pRotV[i] * dt
-        pRot[i] = rot
-        local tex = pTex[i]
-        local half = pSize[i] * 0.5
-        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", nx - half, ny - half)
-        SetTexRot(tex, rot)
-        if layer == 3 then
-          tex:SetAlpha(pAlpha[i] * (0.86 + 0.14 * sin(ph * 2.2)))
+        if landed or ny < -16 then
+          SpawnSnowflake(i, false)
+        else
+          pX[i] = nx
+          pY[i] = ny
+          local rot = pRot[i] + pRotV[i] * dt
+          pRot[i] = rot
+          local tex = pTex[i]
+          local half = pSize[i] * 0.5
+          tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", nx - half, ny - half)
+          SetTexRot(tex, rot)
+          if layer == 3 then
+            tex:SetAlpha(pAlpha[i] * (0.86 + 0.14 * sin(ph * 2.2)))
+          end
         end
       end
     end
   end
 
-  StepDrips(dt)
+  if dropsEnabled then StepDrips(dt) end
 
   local pLife, pMaxLife = P.life, P.maxLife
   for i = CFG.BURST_START, CFG.MAX_PARTICLES do
@@ -1495,36 +1900,58 @@ local function StepSnow(dt, inten, windX)
     end
   end
 
+  -- Sandpile angle-of-repose slumping + gentle downwind drift of high dune tips during strong gusts.
   local melt = CFG.MELT_RATE * dt
-  local dustBase = 0.20 * inten * dt
-  local diffK = min(0.45, CFG.DIFFUSE_RATE * dt)
-  local invBins = 1 / (binsN - 1)
+  local repose = CFG.REPOSE_SLOPE
+  local slumpFrac = min(0.32, CFG.SLUMP_RATE * dt)
+  local gustDriftDir = gustX > 22 and 1 or (gustX < -22 and -1 or 0)
+  local gustDriftAmt = gustDriftDir ~= 0 and (min(0.45, (abs(gustX) - 22) / 90.0) * 0.9 * dt) or 0
+
   for c = 1, maxBoxes do
     local cap = capPool[c]
     if cap.visible then
       local bins = cap.bins
-      local seed = cap.seed
-      -- Gentle low-frequency wind-sculpted swell (2-3 broad drifts across a bar) with neat edge taper.
+      for k = 1, binsN do tmpBins[k] = 0 end
+
       for k = 1, binsN do
-        local u = (k - 1) * invBins
-        local swell = 0.78 + 0.16 * sin(u * 7.22566 + seed) + 0.08 * sin(u * 13.19468 + seed * 1.7)
-        local edgeTaper = (k == 1 or k == binsN) and 0.68 or ((k == 2 or k == binsN - 1) and 0.88 or 1.0)
-        local h = bins[k] + dustBase * swell * edgeTaper - melt
-        if h < 0 then h = 0 elseif h > maxPileH then h = maxPileH end
+        local hk = bins[k]
+        if hk > 0 then
+          if k > 1 then
+            local diffL = hk - bins[k - 1]
+            if diffL > repose then
+              local flow = (diffL - repose) * slumpFrac
+              tmpBins[k] = tmpBins[k] - flow
+              tmpBins[k - 1] = tmpBins[k - 1] + flow
+            end
+          end
+          if k < binsN then
+            local diffR = hk - bins[k + 1]
+            if diffR > repose then
+              local flow = (diffR - repose) * slumpFrac
+              tmpBins[k] = tmpBins[k] - flow
+              tmpBins[k + 1] = tmpBins[k + 1] + flow
+            end
+          end
+          if gustDriftDir ~= 0 and hk > 3.2 then
+            local nb = k + gustDriftDir
+            if nb >= 1 and nb <= binsN and hk > bins[nb] then
+              local drift = min((hk - bins[nb]) * 0.25, gustDriftAmt)
+              tmpBins[k] = tmpBins[k] - drift
+              tmpBins[nb] = tmpBins[nb] + drift
+            end
+          end
+        end
+      end
+
+      for k = 1, binsN do
+        local h = bins[k] + tmpBins[k]
+        if h > 0 then
+          h = h - melt
+          if h < 0 then h = 0 elseif h > maxPileH then h = maxPileH end
+        else
+          h = 0
+        end
         bins[k] = h
-      end
-      -- Two-pass smoothing across adjacent bins for silky, continuous drift contours.
-      for k = 1, binsN do
-        local leftH = k > 1 and bins[k - 1] or bins[k] * 0.82
-        local rightH = k < binsN and bins[k + 1] or bins[k] * 0.82
-        local avg = (leftH + rightH) * 0.5
-        tmpBins[k] = bins[k] + (avg - bins[k]) * diffK
-      end
-      for k = 1, binsN do
-        local leftH = k > 1 and tmpBins[k - 1] or tmpBins[k] * 0.82
-        local rightH = k < binsN and tmpBins[k + 1] or tmpBins[k] * 0.82
-        local avg = (leftH + rightH) * 0.5
-        bins[k] = tmpBins[k] + (avg - tmpBins[k]) * diffK
       end
       RenderCap(cap)
     end
@@ -1611,7 +2038,7 @@ local function StepCinders(dt, inten)
   end
 end
 
--- Zero-allocation per-frame physics step for snowfall, snowbanks, screen-glass drips, bursts, and drifting cinders.
+-- Zero-allocation per-frame physics step for snowfall, snow dunes, wind gusts, screen-glass drips, bursts, and cinders.
 local function OnUpdate(_, dt)
   dt = SafeNum(dt)
   if not dt or dt <= 0 then return end
@@ -1631,8 +2058,8 @@ local function OnUpdate(_, dt)
 
   local inten = Weather.EnsureDB().intensity
   if S.activeEffect == "snow" then
-    local windX = 11.0 * sin(S.simTime * 0.24) + 6.5 * sin(S.simTime * 0.63)
-    StepSnow(dt, inten, windX)
+    local windX, gustX = StepWind(dt)
+    StepSnow(dt, inten, windX, gustX)
   elseif S.activeEffect == "cinders" then
     StepCinders(dt, inten)
   end
@@ -1660,6 +2087,8 @@ local function EnsureBuilt()
     P.active[i] = false
     P.kind[i] = 0
     P.layer[i] = 2
+    P.variant[i] = 1
+    P.swirl[i] = false
     P.x[i], P.y[i], P.vx[i], P.vy[i] = 0, 0, 0, 0
     P.size[i], P.phase[i], P.freq[i], P.amp[i] = 8, 0, 1, 10
     P.rot[i], P.rotV[i] = 0, 0
@@ -1669,15 +2098,15 @@ local function EnsureBuilt()
 
   for d = 1, CFG.MAX_DRIPS do
     local tex = ov:CreateTexture(nil, "OVERLAY", nil, 2)
-    tex:SetSize(6, 6)
-    SetTexArt(tex, TEX_EMBER, 0.85, 0.94, 1.00, "BLEND")
+    tex:SetSize(12, 24)
+    SetTexArt(tex, TEX_DROP, 0.94, 0.98, 1.00, "BLEND")
     tex:ClearAllPoints()
     SetTexShown(tex, false)
     D.tex[d] = tex
     D.active[d] = false
     D.x[d], D.y[d], D.vy[d] = 0, 0, 0
-    D.age[d], D.maxAge[d], D.meltDur[d] = 0, 3, 0.6
-    D.baseW[d], D.alpha[d] = 6, 0.35
+    D.age[d], D.maxAge[d], D.pauseDur[d] = 0, 3, 0.4
+    D.baseW[d], D.alpha[d] = 12, 0.72
   end
 
   for c = 1, CFG.MAX_BOXES do
@@ -1698,6 +2127,8 @@ local function EnsureBuilt()
       visible = false,
       seen = false,
       isChat = false,
+      shape = "flat",
+      domeDrop = 0,
       total = 0,
       seed = c * 1.73,
       bins = bins,
@@ -1748,7 +2179,7 @@ function Weather.Refresh()
   UpdateOverlayMetrics()
 
   local db = Weather.EnsureDB()
-  local targetCount = floor(Clamp(68 * db.intensity, 20, CFG.AMBIENT_MAX) + 0.5)
+  local targetCount = floor(Clamp(84 * db.intensity, 28, CFG.AMBIENT_MAX) + 0.5)
   local switching = want ~= S.activeEffect
   S.activeEffect = want
 
@@ -1798,16 +2229,69 @@ function Weather.SnowTotal(boxId)
   return 0
 end
 
--- Returns the overlay-space left, right, top bounds of an active weather box (or nil when inactive).
+-- Returns a diagnostic copy of the per-bin snow heights for boxId (offline tests and diagnostics only).
+function Weather.BoxBins(boxId)
+  if not S.built then return nil end
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.boxId == boxId and cap.visible then
+      local out = {}
+      for k = 1, CFG.BINS do out[k] = cap.bins[k] end
+      return out
+    end
+  end
+  return nil
+end
+
+-- Adds snow directly to one bin on boxId and refreshes its cap (diagnostic/test helper only).
+function Weather.AddBinSnow(boxId, binIdx, amount)
+  if not S.built then return false end
+  local idx = floor(SafeNum(binIdx) or 0)
+  local amt = SafeNum(amount)
+  if idx < 1 or idx > CFG.BINS or not amt then return false end
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.boxId == boxId and cap.visible then
+      cap.bins[idx] = Clamp(cap.bins[idx] + amt, 0, CFG.MAX_PILE_H)
+      RenderCap(cap)
+      return true
+    end
+  end
+  return false
+end
+
+-- Returns the overlay-space left, right, top bounds, shape, and domeDrop of an active weather box (or nil).
 function Weather.BoxBounds(boxId)
   if not S.built then return nil end
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
     if cap.boxId == boxId and cap.visible then
-      return cap.left, cap.right, cap.top
+      return cap.left, cap.right, cap.top, cap.shape, cap.domeDrop
     end
   end
   return nil
+end
+
+-- Returns the curved or flat base surface Y on boxId at overlay X coordinate x (or nil when inactive).
+function Weather.BoxSurfaceY(boxId, x)
+  if not S.built then return nil end
+  x = SafeNum(x)
+  if not x then return nil end
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.boxId == boxId and cap.visible then
+      local span = cap.right - cap.left
+      if span <= 0 then return cap.top end
+      local t = Clamp(((x - cap.left) / span) * 2 - 1, -1, 1)
+      return CapBaseY(cap, t)
+    end
+  end
+  return nil
+end
+
+-- Returns current horizontal wind velocity and active wind-gust component (px/s).
+function Weather.Wind()
+  return S.windX, S.gustX
 end
 
 -- Returns a newly populated list of active weather box IDs (for diagnostics and offline tests only).
@@ -1839,6 +2323,21 @@ function Weather.Stats()
   return S.activeEffect, amb, burst, snow, drips
 end
 
+-- Returns counts of active snowflake variants (1..4) and swirling faster flakes (diagnostics/tests only).
+function Weather.FlakeVariety()
+  local v1, v2, v3, v4, swirl = 0, 0, 0, 0, 0
+  if S.built then
+    for i = 1, S.ambientCount do
+      if P.active[i] and P.kind[i] == 0 then
+        local v = P.variant[i]
+        if v == 1 then v1 = v1 + 1 elseif v == 2 then v2 = v2 + 1 elseif v == 3 then v3 = v3 + 1 elseif v == 4 then v4 = v4 + 1 end
+        if P.swirl[i] then swirl = swirl + 1 end
+      end
+    end
+  end
+  return v1, v2, v3, v4, swirl
+end
+
 -- Prints active weather mode and every currently active weather box ID and screen bounds for /gdebug weather.
 function Weather.DebugPrint(sayFn)
   local say = type(sayFn) == "function" and sayFn or function(s)
@@ -1852,9 +2351,10 @@ function Weather.DebugPrint(sayFn)
       if capPool[c].visible and capPool[c].boxId then count = count + 1 end
     end
   end
-  say(string.format("  weather: mode=%s active=%s intensity=%d%% pauseCombat=%s gameUI=%s activeBoxes=%d",
+  say(string.format("  weather: mode=%s active=%s intensity=%d%% pauseCombat=%s gameUI=%s towns=%s drops=%s activeBoxes=%d",
     db.mode, S.activeEffect, floor(db.intensity * 100 + 0.5),
-    db.pauseCombat and "on" or "off", db.includeGameUI and "on" or "off", count))
+    db.pauseCombat and "on" or "off", db.includeGameUI and "on" or "off",
+    db.snowInTowns and "on" or "off", db.screenDrops and "on" or "off", count))
   if count == 0 then
     say("  boxes: none")
     return
@@ -1862,13 +2362,14 @@ function Weather.DebugPrint(sayFn)
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
     if cap.visible and cap.boxId then
-      say(string.format("  box: %s (%.0f..%.0f, T=%.0f, w=%.0f, snow=%.1f)",
-        cap.boxId, cap.left, cap.right, cap.top, cap.right - cap.left, cap.total))
+      local prof = cap.shape == "dome" and string.format(" dome=%.0f", cap.domeDrop) or ""
+      say(string.format("  box: %s (%.0f..%.0f, T=%.0f, w=%.0f, snow=%.1f%s)",
+        cap.boxId, cap.left, cap.right, cap.top, cap.right - cap.left, cap.total, prof))
     end
   end
 end
 
--- Registers zone and combat events to update automatic ambient weather safely (never COMBAT_LOG_EVENT_UNFILTERED).
+-- Registers zone, resting, and combat events to update automatic ambient weather safely (never COMBAT_LOG_EVENT_UNFILTERED).
 if CreateFrame then
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_LOGIN")
@@ -1876,6 +2377,7 @@ if CreateFrame then
   ev:RegisterEvent("ZONE_CHANGED")
   ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
   ev:RegisterEvent("ZONE_CHANGED_INDOORS")
+  ev:RegisterEvent("PLAYER_UPDATE_RESTING")
   ev:RegisterEvent("PLAYER_REGEN_DISABLED")
   ev:RegisterEvent("PLAYER_REGEN_ENABLED")
   ev:SetScript("OnEvent", function()

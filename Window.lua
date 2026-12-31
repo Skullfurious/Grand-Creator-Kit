@@ -381,8 +381,16 @@ local function WeatherPage(page)
     ns.Weather.SetIncludeGameUI(v)
     W.Refresh()
   end, MW), "Include Game & Other UI", "Lets snow and embers settle on visible game and third-party UI frames (chat, action bars, quest tracker, unit frames and minimap) and shake off chat when you type. Grand Radar is always excluded.")
+  W.Tip(W.Check(page, "Snow in Towns", 0, -194, ns.Weather.SnowInTowns, function(v)
+    ns.Weather.SetSnowInTowns(v)
+    W.Refresh()
+  end, MW), "Snow in Towns", "Also enables ambient snow while resting or inside major cities and towns when Weather Mode is Auto.")
+  W.Tip(W.Check(page, "Screen-Glass Snowdrops", 0, -220, ns.Weather.ScreenDrops, function(v)
+    ns.Weather.SetScreenDrops(v)
+    W.Refresh()
+  end, MW), "Screen-Glass Snowdrops", "Occasionally lets foreground snowflakes melt into glossy droplets that pause and drip down the screen glass.")
   local status = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  status:SetPoint("TOPLEFT", 0, -204); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
+  status:SetPoint("TOPLEFT", 0, -254); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
   W.OnRefresh(function()
     local eff = ns.Weather.ActiveEffect()
     if ns.Weather.IsCombatPaused() then
@@ -523,6 +531,9 @@ local function Build()
   W.Tip(W.Button(f, "Save As...", MX + 88, y, 84, SaveAs), "Save As...", "Saves what you see as a new theme.", "ANCHOR_TOP")
   local undo = W.Button(f, "Undo Changes", MX + 176, y, 110, function() Draft.Load(Draft.id) end)
   W.Tip(undo, "Undo Changes", "Goes back to the theme as it was last saved.", "ANCHOR_TOP")
+  W.Tip(W.Button(f, "Setup", MX + 292, y, 108, function()
+    if ns.Install and ns.Install.Open then ns.Install.Open() end
+  end), "Setup", "Opens the 2-page starter theme and ambient weather setup wizard.", "ANCHOR_TOP")
   W.Tip(W.Check(f, "Live Preview In The Game", RX, y - 2, function() return ns.db.live end, function(v)
     ns.db.live = v
     Draft.Notify()
@@ -621,7 +632,23 @@ function ns.RegisterCreatorSettings()
       get = ns.Weather.IncludeGameUI,
       set = function(v) ns.Weather.SetIncludeGameUI(v); W.Refresh() end,
       combatSafe = true,
-      keywords = "weather game ui chat action bars quest tracker minimap unit frames snow",
+      keywords = "weather game ui chat action bars quest tracker minimap unit frames bags windows snow",
+    },
+    {
+      id = "creator.weatherTowns",
+      label = L["Weather: Snow in Towns"],
+      get = ns.Weather.SnowInTowns,
+      set = function(v) ns.Weather.SetSnowInTowns(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather snow towns cities resting capital",
+    },
+    {
+      id = "creator.weatherDrops",
+      label = L["Weather: Screen-Glass Snowdrops"],
+      get = ns.Weather.ScreenDrops,
+      set = function(v) ns.Weather.SetScreenDrops(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather snow drops droplets glass melt drip",
     },
     {
       id = "creator.weatherSnow",
@@ -662,7 +689,14 @@ end
 function GrandCreatorKit_Click() ns.Toggle() end
 
 SLASH_GRANDCREATORKIT1, SLASH_GRANDCREATORKIT2 = "/gcre", "/grandcreator"
-SlashCmdList.GRANDCREATORKIT = function() ns.Toggle() end
+SlashCmdList.GRANDCREATORKIT = function(msg)
+  local cmd = type(msg) == "string" and strtrim(msg):lower() or ""
+  if cmd == "setup" then
+    if ns.Install and ns.Install.Open then ns.Install.Open() end
+    return
+  end
+  ns.Toggle()
+end
 
 -- The page under Options > AddOns: a way in for players who look there first. Returns nothing.
 function ns.RegisterOptions()

@@ -78,6 +78,7 @@ frame:SetScript("OnEvent", function(_, event, name)
   if event == "PLAYER_LOGIN" then
     CopyFromCompass()
     ns.EachClient(function(c) c.Refresh() end)
+    if ns.Install and ns.Install.ScheduleAutoOpen then ns.Install.ScheduleAutoOpen() end
     return
   end
   if name ~= ADDON then return end
