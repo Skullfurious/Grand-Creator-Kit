@@ -5,7 +5,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
-- Latest: added the 2-page first-run setup installer (`Install.lua`, `/gcre setup`, Setup button), overhauled `Weather.lua` with a 4-variant snowflake sheet (`weather_flake.tga`), optional glossy screen-glass droplets (`weather_drop.tga`, `screenDrops`), optional `Snow in Towns` (`snowInTowns`), hit-driven snow dunes with sandpile angle-of-repose slumping, wind gusts, swirling faster flakes, curved `"dome"` profile support, lifted chat-above-tabs alignment, restored action/bag/micro bar detection, and child-painted unit/quest/minimap/meter/bag/popup frame detection.
+- Latest: upgraded `Weather.lua` to use WoW Forever 16001 HUD Edit Mode bounding boxes (`EditModeManagerFrame.registeredSystemFrames`, paused while Edit Mode is open, with chat-above-tabs/Selection alignment, trimmed action bars, native Damage Meter, live-gated unit/group/cast frames, strict ghost/Radar exclusion, and Grand-box deduplication), added zero-hook click-to-shake on any active UI element (`IsMouseButtonDown` + `GetCursorPosition` with 0.15s per-box cooldown), and added smooth walking/turning snow brush-off on `"compass.bar"` with zero frame vibration; previous change added the 2-page first-run setup installer (`Install.lua`, `/gcre setup`, Setup button) and Weather v2 sprite/dune/dome/towns/drops overhaul.
 - **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
 

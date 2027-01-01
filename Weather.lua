@@ -6,10 +6,11 @@ local _, ns = ...
 --   droplets, true hit-driven snow dunes with sandpile angle-of-repose slumping, curved dome profile support,
 --   and shake-off snow puffs.
 -- - Ashes & Cinders mode: ADD-blended flickering embers, dark smoky ash flecks, subtle warm edge glow, and spark bursts.
--- - Safe read-only auto-discovery of verified visible game and third-party UI frames (outer chat above tabs,
---   occupied action/bag/micro bar rows, quest tracker, existing unit frames, minimap, damage meters, bags, and
---   popup windows) with effective-alpha and child-aware painted-visual checks, plus zero-hook read-only chat
---   typing shake-off. Grand Radar is always excluded.
+-- - Safe read-only auto-discovery of verified visible game and third-party UI frames, prioritizing WoW Forever
+--   16001 HUD Edit Mode bounding boxes (EditModeManagerFrame.registeredSystemFrames, paused while Edit Mode is
+--   open) with outer chat-above-tabs alignment, occupied action bars, native Damage Meter, existing unit/group/cast
+--   frames, minimap, quest tracker, bags, and popup windows, plus zero-hook click-to-shake on any UI element,
+--   zero-hook chat typing shake-off, and movement-driven snow brush-off on the Compass. Grand Radar is always excluded.
 -- Runs on one unnamed click-through overlay frame with pre-allocated pools so OnUpdate performs zero allocations.
 local Kit = ns.ThemeKit
 local floor, min, max, abs, sin, cos, atan, random = math.floor, math.min, math.max, math.abs, math.sin, math.cos, math.atan, math.random
@@ -165,8 +166,8 @@ local CFG = {
   AMBIENT_MAX = 160,
   BURST_START = 161,
   MAX_DRIPS = 5,
-  MAX_BOXES = 24,
-  MAX_EXT_BOXES = 22,
+  MAX_BOXES = 28,
+  MAX_EXT_BOXES = 24,
   MAX_COLLECT_BTNS = 160,
   BINS = 20,
   MAX_PILE_H = 14.0,
@@ -270,6 +271,7 @@ local EXT_UNIT_SPECS = {
   { name = "oUF_Pet",              unit = "pet"    },
 }
 local EXT_METER_NAMES = {
+  "DamageMeter", "DamageMeterSessionWindow1", "DamageMeterSessionWindow2",
   "DetailsBaseFrame1", "DetailsBaseFrame2", "Recount_MainWindow", "SkadaBarWindowSkada",
 }
 local EXT_BAG_NAMES = {
@@ -299,6 +301,9 @@ do
     { prefix = "MultiBarBottomRightButton", count = 12,  kind = "action" },
     { prefix = "MultiBarRightButton",       count = 12,  kind = "action" },
     { prefix = "MultiBarLeftButton",        count = 12,  kind = "action" },
+    { prefix = "MultiBar5Button",           count = 12,  kind = "action" },
+    { prefix = "MultiBar6Button",           count = 12,  kind = "action" },
+    { prefix = "MultiBar7Button",           count = 12,  kind = "action" },
     { prefix = "BT4Button",                 count = 120, kind = "action" },
     { prefix = "DominosActionButton",       count = 120, kind = "action" },
     { prefix = "ElvUI_Bar1Button",          count = 12,  kind = "action" },
@@ -341,6 +346,118 @@ end
 local BAR_ROW_IDS = {}
 for i = 1, CFG.MAX_EXT_BOXES do BAR_ROW_IDS[i] = "ext.bar." .. i end
 
+-- HUD Edit Mode allowlist, denylist, and button maps (grouped in one table to stay well under Lua 5.1 upvalue limits).
+local EM = {
+  SKIP_NAMES = {
+    GameTooltipDefaultContainer = true,
+    BuffFrame = true,
+    DebuffFrame = true,
+    ExternalDefensives = true,
+    ExternalDefensivesFrame = true,
+    EssentialCooldownViewer = true,
+    UtilityCooldownViewer = true,
+    BuffIconCooldownViewer = true,
+    BuffBarCooldownViewer = true,
+    EncounterBar = true,
+    MirrorTimerContainer = true,
+    DurabilityFrame = true,
+    TalkingHeadFrame = true,
+    VehicleSeatIndicator = true,
+    MainMenuBarVehicleLeaveButton = true,
+    ExtraAbilityContainer = true,
+    ZoneAbilityFrame = true,
+    MainStatusTrackingBarContainer = true,
+    SecondaryStatusTrackingBarContainer = true,
+    LossOfControlFrame = true,
+    ArenaEnemyFramesContainer = true,
+    RaidWarningFrame = true,
+    ArcheologyDigsiteProgressBar = true,
+    TotemFrame = true,
+    PersonalResourceDisplayFrame = true,
+    SwingTimerFrame = true,
+    LootFrame = true,
+  },
+  SKIP_PATTERNS = {
+    "CooldownViewer", "UIWidget", "ExternalDefensives", "StatusTrackingBar",
+    "Tooltip", "MirrorTimer", "TalkingHead", "EncounterBar", "VehicleSeat",
+    "ExtraAbility", "ZoneAbility", "LossOfControl", "ArenaEnemy",
+    "RaidWarning", "SwingTimer", "PersonalResource",
+  },
+  ALLOW_NAMES = {
+    PlayerFrame               = { kind = "unit",    gate = "always", unit = "player" },
+    TargetFrame               = { kind = "unit",    gate = "unit",   unit = "target" },
+    FocusFrame                = { kind = "unit",    gate = "unit",   unit = "focus"  },
+    PetFrame                  = { kind = "unit",    gate = "unit",   unit = "pet"    },
+    PartyFrame                = { kind = "party",   gate = "party"  },
+    CompactRaidFrameContainer = { kind = "raid",    gate = "raid"   },
+    BossTargetFrameContainer  = { kind = "unit",    gate = "unit",   unit = "boss1"  },
+    PlayerCastingBarFrame     = { kind = "cast",    gate = "cast"   },
+    MinimapCluster            = { kind = "minimap", gate = "always" },
+    Minimap                   = { kind = "minimap", gate = "always" },
+    ObjectiveTrackerFrame     = { kind = "quest",   gate = "always" },
+    WatchFrame                = { kind = "quest",   gate = "always" },
+    QuestWatchFrame           = { kind = "quest",   gate = "always" },
+    ChatFrame1                = { kind = "chat",    gate = "always" },
+    MainActionBar             = { kind = "bar",     gate = "always" },
+    MultiBarBottomLeft        = { kind = "bar",     gate = "always" },
+    MultiBarBottomRight       = { kind = "bar",     gate = "always" },
+    MultiBarRight             = { kind = "bar",     gate = "always" },
+    MultiBarLeft              = { kind = "bar",     gate = "always" },
+    MultiBar5                 = { kind = "bar",     gate = "always" },
+    MultiBar6                 = { kind = "bar",     gate = "always" },
+    MultiBar7                 = { kind = "bar",     gate = "always" },
+    StanceBar                 = { kind = "bar",     gate = "always" },
+    PetActionBar              = { kind = "bar",     gate = "always" },
+    MicroMenuContainer        = { kind = "chrome",  gate = "always" },
+    BagsBar                   = { kind = "chrome",  gate = "always" },
+    DamageMeter               = { kind = "meter",   gate = "always" },
+    DamageMeterSessionWindow1 = { kind = "meter",   gate = "always" },
+    DamageMeterSessionWindow2 = { kind = "meter",   gate = "always" },
+  },
+  SPEC_CHAT    = { kind = "chat",    gate = "always" },
+  SPEC_MINIMAP = { kind = "minimap", gate = "always" },
+  SPEC_QUEST   = { kind = "quest",   gate = "always" },
+  SPEC_METER   = { kind = "meter",   gate = "always" },
+  SPEC_BAR     = { kind = "bar",     gate = "always" },
+  SPEC_CHROME  = { kind = "chrome",  gate = "always" },
+  SPEC_CAST    = { kind = "cast",    gate = "cast"   },
+  SPEC_PLAYER  = { kind = "unit",    gate = "always", unit = "player" },
+  SPEC_TARGET  = { kind = "unit",    gate = "unit",   unit = "target" },
+  SPEC_FOCUS   = { kind = "unit",    gate = "unit",   unit = "focus"  },
+  SPEC_PET     = { kind = "unit",    gate = "unit",   unit = "pet"    },
+  SPEC_PARTY   = { kind = "party",   gate = "party"  },
+  SPEC_RAID    = { kind = "raid",    gate = "raid"   },
+  SPEC_BOSS    = { kind = "unit",    gate = "unit",   unit = "boss1"  },
+  BAR_BUTTONS  = {},
+  SYS_IDS      = {},
+  FOUND        = { chat = false, minimap = false, quest = false },
+}
+do
+  local barDefs = {
+    MainActionBar       = { prefix = "ActionButton",              count = 12, kind = "action" },
+    MultiBarBottomLeft  = { prefix = "MultiBarBottomLeftButton",  count = 12, kind = "action" },
+    MultiBarBottomRight = { prefix = "MultiBarBottomRightButton", count = 12, kind = "action" },
+    MultiBarRight       = { prefix = "MultiBarRightButton",       count = 12, kind = "action" },
+    MultiBarLeft        = { prefix = "MultiBarLeftButton",        count = 12, kind = "action" },
+    MultiBar5           = { prefix = "MultiBar5Button",           count = 12, kind = "action" },
+    MultiBar6           = { prefix = "MultiBar6Button",           count = 12, kind = "action" },
+    MultiBar7           = { prefix = "MultiBar7Button",           count = 12, kind = "action" },
+    StanceBar           = { prefix = "StanceButton",              count = 10, kind = "stance" },
+    PetActionBar        = { prefix = "PetActionButton",           count = 10, kind = "stance" },
+  }
+  for barName, def in pairs(barDefs) do
+    local list = {}
+    for i = 1, def.count do
+      local bName = def.prefix .. i
+      list[i] = { name = bName, iconName = bName .. "Icon", kind = def.kind }
+    end
+    EM.BAR_BUTTONS[barName] = list
+  end
+  for i = 1, 48 do
+    EM.SYS_IDS[i] = "em.sys." .. i
+  end
+end
+
 -- Runtime state container (single table to avoid upvalue bloat; zero allocations after load).
 local S = {
   overlay = nil,
@@ -356,6 +473,14 @@ local S = {
   dripCooldown = 3.0,
   discoverTimer = 0,
   extCount = 0,
+  wasEditModeOpen = false,
+  prevLeftDown = false,
+  prevRightDown = false,
+  walkTimer = 0.2,
+  walkSpeed = 0,
+  lastFacing = nil,
+  turnRate = 0,
+  walkBurstAccum = 0,
   lastChatFocus = nil,
   lastFocusIsChat = false,
   lastChatText = nil,
@@ -372,7 +497,7 @@ local S = {
 }
 
 -- Reusable scratch state for action button Y-row clustering and unit deduplication (zero allocations).
-local BTN = { l = {}, r = {}, t = {}, w = {}, idx = {}, count = 0 }
+local BTN = { l = {}, r = {}, b = {}, t = {}, w = {}, idx = {}, count = 0 }
 local unitFound = { player = false, target = false, focus = false, pet = false }
 
 -- Parallel particle pool arrays (zero table allocations during OnUpdate).
@@ -399,7 +524,11 @@ for k = 1, CFG.BINS do tmpBins[k] = 0 end
 -- Pre-allocated discovered external UI box pool (frame ref enables instant clear on hide/close).
 local extPool = {}
 for e = 1, CFG.MAX_EXT_BOXES do
-  extPool[e] = { id = nil, frame = nil, left = 0, right = 0, top = 0, topPad = 0, isChat = false, unit = nil }
+  extPool[e] = {
+    id = nil, frame = nil, left = 0, right = 0, bottom = 0, top = 0,
+    topPad = 0, isChat = false, unit = nil, gate = nil, source = "fallback",
+    useSelection = false, emActionBar = false,
+  }
 end
 
 -- Clamps v between lo and hi.
@@ -728,9 +857,9 @@ local function IsVisiblyShown(f)
   return EffectiveAlpha(f) > CFG.MIN_ALPHA
 end
 
--- Safely extracts a frame's left, right, top coordinates and scale ratio converted into overlay coordinate space.
-local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
-  if not IsVisiblyShown(f) then return nil end
+-- Safely reads overlay-scaled (left, right, bottom, top, ratio) from a frame without requiring visibility.
+local function ReadRectRaw(f)
+  if not IsFrameObj(f) then return nil end
   if type(f.GetLeft) ~= "function" or type(f.GetRight) ~= "function" or type(f.GetTop) ~= "function" then
     return nil
   end
@@ -742,6 +871,18 @@ local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
   t = okT and SafeNum(t) or nil
   if not (l and r and t) then return nil end
 
+  local b
+  if type(f.GetBottom) == "function" then
+    local okB, bv = pcall(f.GetBottom, f)
+    b = okB and SafeNum(bv) or nil
+  end
+  if not b and type(f.GetHeight) == "function" then
+    local okH, hv = pcall(f.GetHeight, f)
+    hv = okH and SafeNum(hv) or nil
+    if hv and hv > 0 then b = t - hv end
+  end
+  if not b or b >= t - 2 then b = t - 24 end
+
   local ovScale = S.overlayScale
   local fScale = ovScale
   if type(f.GetEffectiveScale) == "function" then
@@ -750,14 +891,24 @@ local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
     if s and s > 0 then fScale = s end
   end
   local ratio = fScale / ovScale
-  local bl = l * ratio + (insetX or 0)
-  local br = r * ratio - (insetX or 0)
-  local bt = t * ratio + (topOffset or 0)
+  return l * ratio, r * ratio, b * ratio, t * ratio, ratio
+end
+
+-- Safely extracts a visible frame's left, right, top, bottom coordinates and scale ratio in overlay space.
+local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
+  if not IsVisiblyShown(f) then return nil end
+  local l, r, b, t, ratio = ReadRectRaw(f)
+  if not l then return nil end
+  local bl = l + (insetX or 0)
+  local br = r - (insetX or 0)
+  local bt = t + (topOffset or 0)
+  local bb = b
+  if bb > bt - 4 then bb = bt - 20 end
   local span = br - bl
   if span < 14 or bt < 10 or bt > S.screenH + 4 then return nil end
   if maxSpanFrac and span > S.screenW * maxSpanFrac then return nil end
   if br < 0 or bl > S.screenW then return nil end
-  return bl, br, bt, ratio
+  return bl, br, bt, bb, ratio
 end
 
 -- Resets a single snow/ember cap slot and hides all of its mound textures (zero allocations).
@@ -769,11 +920,14 @@ local function ClearCap(cap)
     SetTexRot(tex[k], 0)
   end
   cap.boxId = nil
+  cap.bottom = 0
   cap.visible = false
   cap.seen = false
   cap.isChat = false
   cap.shape = "flat"
   cap.domeDrop = 0
+  cap.source = "registered"
+  cap.lastShakeAt = nil
   cap.total = 0
 end
 
@@ -1121,7 +1275,7 @@ local function IsDuplicateRect(bl, br, bt, checkCaps)
 end
 
 -- Records one discovered external rect into extPool when space permits and it is not a duplicate.
-local function AddExternalRect(id, bl, br, bt, isChat, frameRef, topPad, unitToken)
+local function AddExternalRect(id, bl, br, bb, bt, isChat, frameRef, topPad, unitToken, source, gate, useSel, emBar)
   if S.extCount >= CFG.MAX_EXT_BOXES then return false end
   if IsDuplicateRect(bl, br, bt, true) then return false end
   S.extCount = S.extCount + 1
@@ -1130,10 +1284,15 @@ local function AddExternalRect(id, bl, br, bt, isChat, frameRef, topPad, unitTok
   slot.frame = frameRef
   slot.left = bl
   slot.right = br
+  slot.bottom = bb or (bt - 24)
   slot.top = bt
   slot.topPad = topPad or 0
   slot.isChat = isChat and true or false
   slot.unit = unitToken
+  slot.gate = gate
+  slot.source = source or "fallback"
+  slot.useSelection = useSel and true or false
+  slot.emActionBar = emBar and true or false
   return true
 end
 
@@ -1245,7 +1404,7 @@ HasVisiblePaintedVisual = function(frame, depth)
   return false
 end
 
--- Safely checks whether a unit token ("player", "target", "focus", "pet") currently exists.
+-- Safely checks whether a unit token ("player", "target", "focus", "pet", "boss1") currently exists.
 local function SafeUnitExists(unit)
   if unit == "player" then return true end
   if type(UnitExists) ~= "function" then return false end
@@ -1258,26 +1417,114 @@ local function SafeUnitExists(unit)
   return exists == true or exists == 1
 end
 
+-- Safely checks whether a boolean WoW query function (IsInGroup, IsInRaid, etc.) returns true.
+local function SafeBoolQuery(fn)
+  if type(fn) ~= "function" then return false end
+  local ok, val = pcall(fn)
+  if not ok then return false end
+  if type(issecretvalue) == "function" then
+    local okS, sec = pcall(issecretvalue, val)
+    if okS and sec then return false end
+  end
+  return val == true or val == 1
+end
+
+-- Safely checks whether the player is currently casting or channeling a spell.
+local function SafePlayerCasting()
+  if type(UnitCastingInfo) == "function" then
+    local ok, name = pcall(UnitCastingInfo, "player")
+    if ok and SafeStr(name) ~= nil then return true end
+  end
+  if type(UnitChannelInfo) == "function" then
+    local ok, name = pcall(UnitChannelInfo, "player")
+    if ok and SafeStr(name) ~= nil then return true end
+  end
+  return false
+end
+
+-- Safely checks whether the loot window currently has items (when GetNumLootItems is available).
+local function SafeHasLoot()
+  if type(GetNumLootItems) ~= "function" then return true end
+  local ok, n = pcall(GetNumLootItems)
+  n = ok and SafeNum(n) or nil
+  return n ~= nil and n > 0
+end
+
+-- Returns true when a conditional Edit Mode / external gate currently allows the frame to catch snow.
+local function PassesGate(gate, unitToken)
+  if unitToken and not SafeUnitExists(unitToken) then return false end
+  if gate == "party" then return SafeBoolQuery(IsInGroup) and not SafeBoolQuery(IsInRaid) end
+  if gate == "raid" then return SafeBoolQuery(IsInRaid) end
+  if gate == "cast" then return SafePlayerCasting() end
+  return true
+end
+
+-- Safely checks whether HUD Edit Mode is currently open so external weather boxes pause during layout editing.
+local function IsEditModeOpen()
+  local mgr = _G.EditModeManagerFrame
+  if not IsFrameObj(mgr) then return false end
+  if type(mgr.IsEditModeActive) == "function" then
+    local ok, active = pcall(mgr.IsEditModeActive, mgr)
+    if ok and active == true then return true end
+  end
+  if type(mgr.IsShown) == "function" then
+    local ok, shown = pcall(mgr.IsShown, mgr)
+    if ok and shown == true then return true end
+  end
+  return false
+end
+
 -- Tries to add a visually verified global named frame (read-only) to extPool.
 local function TryExternalGlobal(name, idPrefix, isChat, unitToken)
   if S.extCount >= CFG.MAX_EXT_BOXES or IsRadarName(name) then return false end
+  if name == "LootFrame" and not SafeHasLoot() then return false end
   local f = _G[name]
   if not IsFrameObj(f) then return false end
-  local bl, br, bt = ReadFrameBounds(f, 2, 0, 0.72)
+  local bl, br, bt, bb = ReadFrameBounds(f, 2, 0, 0.72)
   if not bl then return false end
   if not HasVisiblePaintedVisual(f, 0) then return false end
-  return AddExternalRect(idPrefix or name, bl, br, bt, isChat, f, 0, unitToken)
+  return AddExternalRect(idPrefix or name, bl, br, bb, bt, isChat, f, 0, unitToken, "fallback", nil, false, false)
 end
 
--- Computes the outer chat top edge above visible chat tabs / GeneralDockManager so snow never cuts below tabs.
-local function LiftChatTopAboveTabs(bl, br, bt)
+-- Computes the outer chat top edge above Edit Mode Selection, outer background/parent, and chat tabs (even when faded).
+local function LiftChatTopAboveTabs(bl, br, bt, sysFrame)
   local top = bt
+  if IsFrameObj(sysFrame) and IsFrameObj(sysFrame.Selection) then
+    local sl, sr, _, st = ReadRectRaw(sysFrame.Selection)
+    if sl and sr >= bl - 32 and sl <= br + 32 and st > top and (st - bt) <= 64 then
+      top = st
+    end
+  end
+  if IsFrameObj(sysFrame) and type(sysFrame.GetParent) == "function" then
+    local okP, parent = pcall(sysFrame.GetParent, sysFrame)
+    if okP and IsFrameObj(parent) and parent ~= UIParent and parent ~= WorldFrame then
+      local pl, pr, pt = ReadFrameBounds(parent, 2, 0, 0.72)
+      if pl and pr >= bl - 32 and pl <= br + 32 and pt > top and (pt - bt) <= 64 then
+        top = pt
+      end
+    end
+  end
+  local bg = _G.ChatFrame1Background
+  if IsFrameObj(bg) then
+    local okS, shown = true, true
+    if type(bg.IsShown) == "function" then okS, shown = pcall(bg.IsShown, bg) end
+    if okS and shown then
+      local gl, gr, _, gt = ReadRectRaw(bg)
+      if gl and gr >= bl - 32 and gl <= br + 32 and gt > top and (gt - bt) <= 64 then
+        top = gt
+      end
+    end
+  end
   for i = 1, #EXT_CHAT_TABS do
     local tab = _G[EXT_CHAT_TABS[i]]
     if IsFrameObj(tab) then
-      local tl, tr, tt = ReadFrameBounds(tab, 0, 0, 0.75)
-      if tl and tr >= bl - 24 and tl <= br + 24 and tt > top and (tt - bt) <= 56 then
-        top = tt + 2
+      local okS, shown = true, true
+      if type(tab.IsShown) == "function" then okS, shown = pcall(tab.IsShown, tab) end
+      if okS and shown then
+        local tl, tr, _, tt = ReadRectRaw(tab)
+        if tl and tr >= bl - 24 and tl <= br + 24 and tt > top and (tt - bt) <= 56 then
+          top = tt + 2
+        end
       end
     end
   end
@@ -1291,10 +1538,10 @@ local function DiscoverChatBox()
     if not IsRadarName(name) then
       local f = _G[name]
       if IsFrameObj(f) then
-        local bl, br, bt = ReadFrameBounds(f, 2, 0, 0.72)
+        local bl, br, bt, bb = ReadFrameBounds(f, 2, 0, 0.72)
         if bl and HasVisiblePaintedVisual(f, 0) then
-          local outerTop = LiftChatTopAboveTabs(bl, br, bt)
-          return AddExternalRect("ext.chat", bl, br, outerTop, true, f, outerTop - bt, nil)
+          local outerTop = LiftChatTopAboveTabs(bl, br, bt, f)
+          return AddExternalRect("ext.chat", bl, br, bb, outerTop, true, f, outerTop - bt, nil, "fallback", nil, false, false)
         end
       end
     end
@@ -1308,10 +1555,10 @@ local function DiscoverChatBox()
       if type(parent.GetName) == "function" then okN, pName = pcall(parent.GetName, parent) end
       pName = okN and SafeStr(pName) or nil
       if not IsRadarName(pName) then
-        local bl, br, bt = ReadFrameBounds(parent, 2, 0, 0.65)
+        local bl, br, bt, bb = ReadFrameBounds(parent, 2, 0, 0.65)
         if bl and HasVisiblePaintedVisual(parent, 0) then
-          local outerTop = LiftChatTopAboveTabs(bl, br, bt)
-          return AddExternalRect("ext.chat", bl, br, outerTop, true, parent, outerTop - bt, nil)
+          local outerTop = LiftChatTopAboveTabs(bl, br, bt, cf)
+          return AddExternalRect("ext.chat", bl, br, bb, outerTop, true, parent, outerTop - bt, nil, "fallback", nil, false, false)
         end
       end
     end
@@ -1321,10 +1568,10 @@ local function DiscoverChatBox()
     local name = EXT_CHAT_BASE[i]
     local f = _G[name]
     if IsFrameObj(f) then
-      local bl, br, bt = ReadFrameBounds(f, 2, 0, 0.72)
+      local bl, br, bt, bb = ReadFrameBounds(f, 2, 0, 0.72)
       if bl and HasVisiblePaintedVisual(f, 0) then
-        local outerTop = LiftChatTopAboveTabs(bl, br, bt)
-        return AddExternalRect("ext.chat", bl, br, outerTop, true, f, outerTop - bt, nil)
+        local outerTop = LiftChatTopAboveTabs(bl, br, bt, f)
+        return AddExternalRect("ext.chat", bl, br, bb, outerTop, true, f, outerTop - bt, nil, "fallback", nil, false, false)
       end
     end
   end
@@ -1391,13 +1638,13 @@ end
 -- Synthesizes clean horizontal action/bag/micro bar row rects strictly from visible occupied buttons (zero allocations).
 local function DiscoverActionBars()
   local n = 0
-  local bL, bR, bT, bW, bIdx = BTN.l, BTN.r, BTN.t, BTN.w, BTN.idx
+  local bL, bR, bB, bT, bW, bIdx = BTN.l, BTN.r, BTN.b, BTN.t, BTN.w, BTN.idx
   for i = 1, #ACTION_BTN_SPECS do
     if n >= CFG.MAX_COLLECT_BTNS then break end
     local spec = ACTION_BTN_SPECS[i]
     local btn = _G[spec.name]
     if IsFrameObj(btn) then
-      local bl, br, bt = ReadFrameBounds(btn, 0, 0, 0.25)
+      local bl, br, bt, bb = ReadFrameBounds(btn, 0, 0, 0.25)
       if bl and IsOccupiedActionButton(btn, spec.iconName, spec.kind) then
         local dup = false
         for j = 1, n do
@@ -1410,6 +1657,7 @@ local function DiscoverActionBars()
           n = n + 1
           bL[n] = bl
           bR[n] = br
+          bB[n] = bb
           bT[n] = bt
           bW[n] = br - bl
           bIdx[n] = n
@@ -1455,7 +1703,7 @@ local function DiscoverActionBars()
       end
 
       local first = bIdx[pos]
-      local runL, runR, runT = bL[first], bR[first], bT[first]
+      local runL, runR, runB, runT = bL[first], bR[first], bB[first], bT[first]
       local runW, runCount = bW[first], 1
 
       for i = pos + 1, bandEnd do
@@ -1464,22 +1712,23 @@ local function DiscoverActionBars()
         local maxGap = max(18, avgW * 0.75)
         if bL[k] - runR <= maxGap then
           if bR[k] > runR then runR = bR[k] end
+          if bB[k] < runB then runB = bB[k] end
           if bT[k] > runT then runT = bT[k] end
           runW = runW + bW[k]
           runCount = runCount + 1
         else
           if runCount >= 2 and (runR - runL) >= 40 and rowNum < CFG.MAX_EXT_BOXES then
             rowNum = rowNum + 1
-            AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runT, false, nil, 0, nil)
+            AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runB, runT, false, nil, 0, nil, "fallback", nil, false, false)
           end
-          runL, runR, runT = bL[k], bR[k], bT[k]
+          runL, runR, runB, runT = bL[k], bR[k], bB[k], bT[k]
           runW, runCount = bW[k], 1
         end
       end
 
       if runCount >= 2 and (runR - runL) >= 40 and rowNum < CFG.MAX_EXT_BOXES then
         rowNum = rowNum + 1
-        AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runT, false, nil, 0, nil)
+        AddExternalRect(BAR_ROW_IDS[rowNum], runL, runR, runB, runT, false, nil, 0, nil, "fallback", nil, false, false)
       end
     end
 
@@ -1487,25 +1736,234 @@ local function DiscoverActionBars()
   end
 end
 
--- Periodically discovers visually verified game and third-party UI frames (read-only, zero taint, zero allocations).
+-- Returns true if an Edit Mode frame name is on the strict skip list or belongs to Grand Radar.
+local function IsSkippedEditModeName(name)
+  if not name then return false end
+  if IsRadarName(name) or EM.SKIP_NAMES[name] then return true end
+  for i = 1, #EM.SKIP_PATTERNS do
+    if name:find(EM.SKIP_PATTERNS[i], 1, true) then return true end
+  end
+  return false
+end
+
+-- Returns true when frameRef is already registered by a Grand addon in GrandThemeLink.weather.
+local function IsRegisteredGrandFrame(frameRef)
+  local boxes = Kit.ListWeatherBoxes()
+  for i = 1, #boxes do
+    if boxes[i].frame == frameRef then return true end
+  end
+  return false
+end
+
+-- Classifies an Edit Mode system frame against the strict allowlist (returns spec table or nil to skip).
+local function ClassifyEditModeFrame(sys, name)
+  if IsSkippedEditModeName(name) then return nil end
+  if name then
+    local byName = EM.ALLOW_NAMES[name]
+    if byName then return byName end
+    if name:sub(1, 11) == "DamageMeter" then return EM.SPEC_METER end
+  end
+  local sysEnum = type(Enum) == "table" and Enum.EditModeSystem
+  if type(sysEnum) == "table" then
+    local code = SafeNum(sys.system)
+    if code ~= nil then
+      if code == sysEnum.ChatFrame then return EM.SPEC_CHAT
+      elseif code == sysEnum.Minimap then return EM.SPEC_MINIMAP
+      elseif code == sysEnum.ObjectiveTracker then return EM.SPEC_QUEST
+      elseif code == sysEnum.DamageMeter then return EM.SPEC_METER
+      elseif code == sysEnum.ActionBar then return EM.SPEC_BAR
+      elseif code == sysEnum.MicroMenu or code == sysEnum.Bags then return EM.SPEC_CHROME
+      elseif code == sysEnum.CastBar then return EM.SPEC_CAST
+      elseif code == sysEnum.UnitFrame then
+        local idxEnum = Enum.EditModeUnitFrameSystemIndices
+        local idx = SafeNum(sys.systemIndex)
+        if type(idxEnum) == "table" and idx ~= nil then
+          if idx == idxEnum.Player then return EM.SPEC_PLAYER
+          elseif idx == idxEnum.Target then return EM.SPEC_TARGET
+          elseif idx == idxEnum.Focus then return EM.SPEC_FOCUS
+          elseif idx == idxEnum.Pet then return EM.SPEC_PET
+          elseif idx == idxEnum.Party then return EM.SPEC_PARTY
+          elseif idx == idxEnum.Raid then return EM.SPEC_RAID
+          elseif idx == idxEnum.Boss then return EM.SPEC_BOSS
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+-- Reads an Edit Mode system frame's rect, optionally refining with sys.Selection when it tightly wraps sys.
+local function ReadEditModeRect(sys, preferSelection)
+  local bl, br, bt, bb = ReadFrameBounds(sys, 2, 0, 0.72)
+  local usedSel = false
+  if IsFrameObj(sys.Selection) then
+    local sl, sr, sb, st = ReadRectRaw(sys.Selection)
+    if sl and (sr - sl) >= 20 and (st - sb) >= 14 and (sr - sl) <= S.screenW * 0.72 and st >= 10 and st <= S.screenH + 4 then
+      if not bl then
+        bl, br, bb, bt, usedSel = sl + 2, sr - 2, sb, st, true
+      elseif preferSelection then
+        local sysW, sysH = br - bl, bt - bb
+        local selW, selH = sr - sl, st - sb
+        local ov = min(br, sr) - max(bl, sl)
+        if ov > 0 and selW <= max(sysW * 1.15, sysW + 24) and selH <= max(sysH * 1.25, sysH + 40) then
+          bl, br, bb, bt, usedSel = sl + 2, sr - 2, sb, st, true
+        end
+      end
+    end
+  end
+  if not bl then return nil end
+  return bl, br, bb, bt, usedSel
+end
+
+-- Resolves an Edit Mode action bar's tight visible button bounds, skipping completely empty hidden bars.
+local function ResolveEditModeActionBar(sys, name)
+  local foundAny, visCount = 0, 0
+  local minB, maxT = 1e9, -1e9
+  local bL, bR, bT = BTN.l, BTN.r, BTN.t
+
+  local btnArr = type(sys.actionButtons) == "table" and sys.actionButtons or nil
+  local specArr = (not btnArr) and name and EM.BAR_BUTTONS[name] or nil
+  local total = btnArr and #btnArr or (specArr and #specArr or 0)
+  if total > 24 then total = 24 end
+
+  for i = 1, total do
+    local btn, icoName, bKind
+    if btnArr then
+      btn = btnArr[i]
+      bKind = "action"
+    else
+      local sp = specArr[i]
+      btn = _G[sp.name]
+      icoName, bKind = sp.iconName, sp.kind
+    end
+    if IsFrameObj(btn) then
+      foundAny = foundAny + 1
+      local bl, br, bt, bb = ReadFrameBounds(btn, 0, 0, 0.25)
+      if bl and (IsOccupiedActionButton(btn, icoName, bKind) or HasVisiblePaintedVisual(btn, 1)) then
+        visCount = visCount + 1
+        bL[visCount] = bl
+        bR[visCount] = br
+        bT[visCount] = bt
+        if bb < minB then minB = bb end
+        if bt > maxT then maxT = bt end
+      end
+    end
+  end
+
+  if foundAny > 0 then
+    if visCount == 0 then return nil end
+    local topL, topR = 1e9, -1e9
+    for i = 1, visCount do
+      if abs(bT[i] - maxT) <= 10 then
+        if bL[i] < topL then topL = bL[i] end
+        if bR[i] > topR then topR = bR[i] end
+      end
+    end
+    if topR - topL < 18 then return nil end
+    return topL, topR, minB, maxT
+  end
+
+  local bl, br, bb, bt = ReadEditModeRect(sys, true)
+  if bl and (br - bl) >= 28 and (bt - bb) >= 16 then
+    return bl, br, bb, bt
+  end
+  return nil
+end
+
+-- Non-allocating helper to read EditModeManagerFrame.registeredSystemFrames safely under pcall.
+local function ReadRegisteredSystemFrames(mgr)
+  return mgr.registeredSystemFrames
+end
+
+-- Discovers real WoW Forever 16001 HUD Edit Mode bounding boxes from EditModeManagerFrame.registeredSystemFrames (read-only).
+local function DiscoverEditModeBoxes()
+  local mgr = _G.EditModeManagerFrame
+  if not IsFrameObj(mgr) then return end
+  local okF, frames = pcall(ReadRegisteredSystemFrames, mgr)
+  if not (okF and type(frames) == "table") then return end
+
+  local n = #frames
+  if n > 48 then n = 48 end
+  for i = 1, n do
+    if S.extCount >= CFG.MAX_EXT_BOXES then break end
+    local sys = frames[i]
+    if IsFrameObj(sys) and IsVisiblyShown(sys) and not IsRegisteredGrandFrame(sys) then
+      local name
+      if type(sys.GetName) == "function" then
+        local okN, raw = pcall(sys.GetName, sys)
+        name = okN and SafeStr(raw) or nil
+      end
+      local spec = ClassifyEditModeFrame(sys, name)
+      if spec and PassesGate(spec.gate, spec.unit) then
+        local boxId = name or EM.SYS_IDS[i]
+        local kind = spec.kind
+        if kind == "chat" then
+          local bl, br, bt, bb = ReadFrameBounds(sys, 2, 0, 0.72)
+          if bl then
+            local outerTop = LiftChatTopAboveTabs(bl, br, bt, sys)
+            if AddExternalRect(boxId, bl, br, bb, outerTop, true, sys, outerTop - bt, nil, "editmode", spec.gate, false, false) then
+              EM.FOUND.chat = true
+            end
+          end
+        elseif kind == "bar" then
+          local bl, br, bb, bt = ResolveEditModeActionBar(sys, name)
+          if bl then
+            AddExternalRect(boxId, bl, br, bb, bt, false, sys, 0, nil, "editmode", spec.gate, false, true)
+          end
+        else
+          local bl, br, bb, bt, usedSel = ReadEditModeRect(sys, true)
+          if bl then
+            local h = bt - bb
+            local okSize = true
+            if (kind == "quest" or kind == "meter") and (h <= 24 or (br - bl) < 40) then
+              okSize = false
+            end
+            if okSize then
+              if AddExternalRect(boxId, bl, br, bb, bt, false, sys, 0, spec.unit, "editmode", spec.gate, usedSel, false) then
+                if kind == "minimap" then EM.FOUND.minimap = true
+                elseif kind == "quest" then EM.FOUND.quest = true
+                elseif spec.unit and unitFound[spec.unit] ~= nil then unitFound[spec.unit] = true
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Periodically discovers visually verified game and third-party UI frames (Edit Mode first, then static fallbacks; zero allocations).
 local function DiscoverExternalBoxes()
   S.extCount = 0
-  if not Weather.IncludeGameUI() then return end
+  if not Weather.IncludeGameUI() or IsEditModeOpen() then return end
 
-  -- 1. Outer Chat window (snapped above General/tab dock so snow never cuts into text below tabs).
-  DiscoverChatBox()
+  EM.FOUND.chat, EM.FOUND.minimap, EM.FOUND.quest = false, false, false
+  unitFound.player, unitFound.target, unitFound.focus, unitFound.pet = false, false, false, false
 
-  -- 2. Action bars, stance/pet bars, bag bar, and micro bar synthesized strictly from occupied visible buttons.
+  -- 1. Real HUD Edit Mode bounding boxes (EditModeManagerFrame.registeredSystemFrames, 100% read-only).
+  DiscoverEditModeBoxes()
+
+  -- 2. Fallback outer Chat window when Edit Mode did not already provide one.
+  if not EM.FOUND.chat then
+    DiscoverChatBox()
+  end
+
+  -- 3. Fallback action/stance/pet/bag/micro bar rows (deduplicated against Edit Mode bars).
   DiscoverActionBars()
 
-  -- 3. Quest tracker, minimap, existing unit frames (Player/Target/Focus/Pet), damage meters, bags, and popups.
-  for i = 1, #EXT_QUEST_NAMES do
-    if TryExternalGlobal(EXT_QUEST_NAMES[i], "ext.quest", false, nil) then break end
+  -- 4. Fallback quest tracker, minimap, unit frames, damage meters, plus Bags and Popup windows.
+  if not EM.FOUND.quest then
+    for i = 1, #EXT_QUEST_NAMES do
+      if TryExternalGlobal(EXT_QUEST_NAMES[i], "ext.quest", false, nil) then break end
+    end
   end
-  for i = 1, #EXT_MINIMAP_NAMES do
-    if TryExternalGlobal(EXT_MINIMAP_NAMES[i], "ext.minimap", false, nil) then break end
+  if not EM.FOUND.minimap then
+    for i = 1, #EXT_MINIMAP_NAMES do
+      if TryExternalGlobal(EXT_MINIMAP_NAMES[i], "ext.minimap", false, nil) then break end
+    end
   end
-  unitFound.player, unitFound.target, unitFound.focus, unitFound.pet = false, false, false, false
   for i = 1, #EXT_UNIT_SPECS do
     local sp = EXT_UNIT_SPECS[i]
     if not unitFound[sp.unit] and SafeUnitExists(sp.unit) then
@@ -1541,7 +1999,7 @@ local function ResolveBoxShape(box, ratio)
 end
 
 -- Assigns or updates one active cap slot in capPool (zero allocations).
-local function UpsertCap(boxId, bl, br, bt, isChat, shape, domeDrop)
+local function UpsertCap(boxId, bl, br, bb, bt, isChat, shape, domeDrop, source)
   local slot
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
@@ -1556,10 +2014,12 @@ local function UpsertCap(boxId, bl, br, bt, isChat, shape, domeDrop)
     slot.boxId = boxId
     slot.left = bl
     slot.right = br
+    slot.bottom = bb or (bt - 24)
     slot.top = bt
     slot.isChat = isChat and true or false
     slot.shape = shape or "flat"
     slot.domeDrop = domeDrop or 0
+    slot.source = source or "registered"
     slot.visible = true
     slot.seen = true
   end
@@ -1575,30 +2035,54 @@ local function SyncCaps(runDiscovery)
   for b = 1, #boxes do
     local box = boxes[b]
     if not IsRadarName(box.id) then
-      local bl, br, bt, ratio = ReadFrameBounds(box.frame, box.insetX, box.topOffset, nil)
+      local bl, br, bt, bb, ratio = ReadFrameBounds(box.frame, box.insetX, box.topOffset, nil)
       if bl then
         local shape, domeDrop = ResolveBoxShape(box, ratio)
-        UpsertCap(box.id, bl, br, bt, false, shape, domeDrop)
+        UpsertCap(box.id, bl, br, bb, bt, false, shape, domeDrop, "registered")
       end
     end
   end
 
   if Weather.IncludeGameUI() then
-    if runDiscovery then DiscoverExternalBoxes() end
-    for e = 1, S.extCount do
-      local ex = extPool[e]
-      if ex.id then
-        if ex.frame then
-          -- Live-track visibility, UnitExists, and moved bounds every tick so closed bags/popups clear immediately.
-          if (not ex.unit or SafeUnitExists(ex.unit)) then
-            local bl, br, bt = ReadFrameBounds(ex.frame, 2, ex.topPad, 0.72)
-            if bl then
-              ex.left, ex.right, ex.top = bl, br, bt
-              UpsertCap(ex.id, bl, br, bt, ex.isChat, "flat", 0)
+    local emOpen = IsEditModeOpen()
+    if emOpen then
+      S.wasEditModeOpen = true
+      S.extCount = 0
+    else
+      if S.wasEditModeOpen then
+        S.wasEditModeOpen = false
+        runDiscovery = true
+      end
+      if runDiscovery then DiscoverExternalBoxes() end
+      for e = 1, S.extCount do
+        local ex = extPool[e]
+        if ex.id then
+          if ex.frame then
+            -- Live-track visibility, unit/group/cast gates, and moved bounds every tick so closed/faded frames clear immediately.
+            if PassesGate(ex.gate, ex.unit) then
+              if ex.emActionBar then
+                if IsVisiblyShown(ex.frame) then
+                  UpsertCap(ex.id, ex.left, ex.right, ex.bottom, ex.top, false, "flat", 0, ex.source)
+                end
+              elseif ex.useSelection then
+                if IsVisiblyShown(ex.frame) then
+                  local bl, br, bb, bt = ReadEditModeRect(ex.frame, true)
+                  if bl then
+                    ex.left, ex.right, ex.bottom, ex.top = bl, br, bb, bt
+                    UpsertCap(ex.id, bl, br, bb, bt, ex.isChat, "flat", 0, ex.source)
+                  end
+                end
+              else
+                local bl, br, bt, bb = ReadFrameBounds(ex.frame, 2, ex.topPad, 0.72)
+                if bl then
+                  ex.left, ex.right, ex.bottom, ex.top = bl, br, bb, bt
+                  UpsertCap(ex.id, bl, br, bb, bt, ex.isChat, "flat", 0, ex.source)
+                end
+              end
             end
+          else
+            UpsertCap(ex.id, ex.left, ex.right, ex.bottom, ex.top, ex.isChat, "flat", 0, ex.source)
           end
-        else
-          UpsertCap(ex.id, ex.left, ex.right, ex.top, ex.isChat, "flat", 0)
         end
       end
     end
@@ -1624,8 +2108,10 @@ local function OnShake(id, strength)
     end
   end
   if not target then return end
+  if target.lastShakeAt and (S.simTime - target.lastShakeAt) < 0.15 then return end
   local isCinder = (S.activeEffect == "cinders")
   if not isCinder and target.total <= 0.1 then return end
+  target.lastShakeAt = S.simTime
 
   local s = Clamp(SafeNum(strength) or 1.0, 0.15, 2.0)
   local dropFrac = Clamp(0.42 * s, 0.25, 0.72)
@@ -2038,6 +2524,146 @@ local function StepCinders(dt, inten)
   end
 end
 
+-- Safely checks whether a mouse button ("LeftButton" or "RightButton") is currently pressed.
+local function SafeMouseDown(btn)
+  if type(IsMouseButtonDown) ~= "function" then return false end
+  local ok, down = pcall(IsMouseButtonDown, btn)
+  if not ok then return false end
+  if type(issecretvalue) == "function" then
+    local okS, sec = pcall(issecretvalue, down)
+    if okS and sec then return false end
+  end
+  return down == true or down == 1
+end
+
+-- Zero-hook read-only mouse click detector: shakes the smallest active weather box under the cursor on click rising edge.
+local function PollMouseClick()
+  local lDown = SafeMouseDown("LeftButton")
+  local rDown = SafeMouseDown("RightButton")
+  local clicked = (lDown and not S.prevLeftDown) or (rDown and not S.prevRightDown)
+  S.prevLeftDown = lDown
+  S.prevRightDown = rDown
+  if not clicked then return end
+  if type(GetCursorPosition) ~= "function" then return end
+  local okC, rawX, rawY = pcall(GetCursorPosition)
+  if not okC then return end
+  rawX = SafeNum(rawX)
+  rawY = SafeNum(rawY)
+  if not (rawX and rawY) then return end
+  local sc = S.overlayScale > 0 and S.overlayScale or 1.0
+  local cx, cy = rawX / sc, rawY / sc
+
+  local bestCap, bestArea = nil, 1e18
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.visible and cap.boxId then
+      if cx >= cap.left and cx <= cap.right and cy >= cap.bottom and cy <= cap.top + 14 then
+        local area = max(1, (cap.right - cap.left) * max(1, cap.top - cap.bottom))
+        if area < bestArea then
+          bestArea = area
+          bestCap = cap
+        end
+      end
+    end
+  end
+  if bestCap then
+    OnShake(bestCap.boxId, 0.9)
+  end
+end
+
+-- Safely reads player movement speed in yards/s via GetUnitSpeed("player").
+local function SafePlayerSpeed()
+  if type(GetUnitSpeed) ~= "function" then return 0 end
+  local ok, spd = pcall(GetUnitSpeed, "player")
+  spd = ok and SafeNum(spd) or nil
+  if not spd or spd < 0 then return 0 end
+  return spd
+end
+
+-- Safely reads player facing angle in radians via GetPlayerFacing().
+local function SafePlayerFacing()
+  if type(GetPlayerFacing) ~= "function" then return nil end
+  local ok, f = pcall(GetPlayerFacing)
+  return ok and SafeNum(f) or nil
+end
+
+-- Gently brushes snow/cinders off the Compass bar while the player walks or turns (zero frame movement/vibration).
+local function StepWalkClear(dt)
+  S.walkTimer = S.walkTimer + dt
+  if S.walkTimer >= 0.2 then
+    local elapsed = S.walkTimer
+    S.walkTimer = 0
+    S.walkSpeed = SafePlayerSpeed()
+    local f = SafePlayerFacing()
+    if f ~= nil and S.lastFacing ~= nil then
+      local diff = f - S.lastFacing
+      if diff > 3.14159265 then diff = diff - 6.2831853
+      elseif diff < -3.14159265 then diff = diff + 6.2831853 end
+      S.turnRate = abs(diff) / elapsed
+    else
+      S.turnRate = 0
+    end
+    S.lastFacing = f
+  end
+
+  local moveFactor = 0
+  if S.walkSpeed > 0.5 then
+    moveFactor = Clamp(S.walkSpeed / 7.0, 0.25, 2.2)
+  elseif S.turnRate > 0.6 then
+    moveFactor = Clamp(S.turnRate / 3.0, 0.15, 0.9)
+  end
+  if moveFactor <= 0 then
+    S.walkBurstAccum = 0
+    return
+  end
+
+  local compassCap
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.visible and cap.boxId == "compass.bar" then
+      compassCap = cap
+      break
+    end
+  end
+  if not compassCap or compassCap.total <= 0.05 then return end
+
+  local isCinder = (S.activeEffect == "cinders")
+  local bins = compassCap.bins
+  local binsN = CFG.BINS
+  local shedBase = (0.45 + 1.35 * moveFactor) * dt
+  local shedFrac = 0.35 * moveFactor * dt
+  local snowyCount = 0
+  for k = 1, binsN do
+    local h = bins[k]
+    if h > 0 then
+      if h > CFG.MIN_RENDER_H then snowyCount = snowyCount + 1 end
+      local nh = h - shedBase - h * shedFrac
+      if nh < CFG.MIN_RENDER_H then nh = 0 end
+      bins[k] = nh
+    end
+  end
+
+  if snowyCount > 0 then
+    S.walkBurstAccum = S.walkBurstAccum + dt * (3.0 + 5.0 * moveFactor)
+    local span = compassCap.right - compassCap.left
+    while S.walkBurstAccum >= 1.0 do
+      S.walkBurstAccum = S.walkBurstAccum - 1.0
+      local pick = random(1, binsN)
+      for step = 0, binsN - 1 do
+        local idx = ((pick + step - 1) % binsN) + 1
+        if bins[idx] > 0 then
+          local u = (idx - 0.5) / binsN
+          local cx = compassCap.left + u * span
+          local baseY = CapBaseY(compassCap, u * 2 - 1)
+          LaunchBurst(cx, baseY + bins[idx] * 0.45, 0.42 + 0.22 * moveFactor, isCinder)
+          break
+        end
+      end
+    end
+  end
+  RenderCap(compassCap)
+end
+
 -- Zero-allocation per-frame physics step for snowfall, snow dunes, wind gusts, screen-glass drips, bursts, and cinders.
 local function OnUpdate(_, dt)
   dt = SafeNum(dt)
@@ -2055,6 +2681,7 @@ local function OnUpdate(_, dt)
 
   SyncCaps(runDiscovery)
   PollChatTyping()
+  PollMouseClick()
 
   local inten = Weather.EnsureDB().intensity
   if S.activeEffect == "snow" then
@@ -2063,6 +2690,7 @@ local function OnUpdate(_, dt)
   elseif S.activeEffect == "cinders" then
     StepCinders(dt, inten)
   end
+  StepWalkClear(dt)
 end
 
 -- Builds the unnamed full-screen click-through overlay frame and pre-allocates particle, drip, and cap pools once.
@@ -2123,12 +2751,15 @@ local function EnsureBuilt()
       boxId = nil,
       left = 0,
       right = 0,
+      bottom = 0,
       top = 0,
       visible = false,
       seen = false,
       isChat = false,
       shape = "flat",
       domeDrop = 0,
+      source = "registered",
+      lastShakeAt = nil,
       total = 0,
       seed = c * 1.73,
       bins = bins,
@@ -2154,6 +2785,12 @@ end
 local function StopSimulation()
   S.activeEffect = "none"
   S.ambientCount = 0
+  S.prevLeftDown = false
+  S.prevRightDown = false
+  S.walkTimer = 0.2
+  S.walkSpeed = 0
+  S.turnRate = 0
+  S.walkBurstAccum = 0
   if not S.built then return end
   S.overlay:SetScript("OnUpdate", nil)
   for i = 1, CFG.MAX_PARTICLES do
@@ -2260,13 +2897,13 @@ function Weather.AddBinSnow(boxId, binIdx, amount)
   return false
 end
 
--- Returns the overlay-space left, right, top bounds, shape, and domeDrop of an active weather box (or nil).
+-- Returns the overlay-space left, right, top bounds, shape, domeDrop, bottom, and source of an active weather box (or nil).
 function Weather.BoxBounds(boxId)
   if not S.built then return nil end
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
     if cap.boxId == boxId and cap.visible then
-      return cap.left, cap.right, cap.top, cap.shape, cap.domeDrop
+      return cap.left, cap.right, cap.top, cap.shape, cap.domeDrop, cap.bottom, cap.source
     end
   end
   return nil
@@ -2363,13 +3000,13 @@ function Weather.DebugPrint(sayFn)
     local cap = capPool[c]
     if cap.visible and cap.boxId then
       local prof = cap.shape == "dome" and string.format(" dome=%.0f", cap.domeDrop) or ""
-      say(string.format("  box: %s (%.0f..%.0f, T=%.0f, w=%.0f, snow=%.1f%s)",
-        cap.boxId, cap.left, cap.right, cap.top, cap.right - cap.left, cap.total, prof))
+      say(string.format("  box: %s (%.0f..%.0f, T=%.0f, B=%.0f, w=%.0f, src=%s, snow=%.1f%s)",
+        cap.boxId, cap.left, cap.right, cap.top, cap.bottom, cap.right - cap.left, cap.source or "registered", cap.total, prof))
     end
   end
 end
 
--- Registers zone, resting, and combat events to update automatic ambient weather safely (never COMBAT_LOG_EVENT_UNFILTERED).
+-- Registers zone, resting, combat, and Edit Mode layout events to update ambient weather safely (never COMBAT_LOG_EVENT_UNFILTERED).
 if CreateFrame then
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_LOGIN")
@@ -2380,7 +3017,11 @@ if CreateFrame then
   ev:RegisterEvent("PLAYER_UPDATE_RESTING")
   ev:RegisterEvent("PLAYER_REGEN_DISABLED")
   ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-  ev:SetScript("OnEvent", function()
+  pcall(ev.RegisterEvent, ev, "EDIT_MODE_LAYOUTS_UPDATED")
+  ev:SetScript("OnEvent", function(_, event)
+    if event == "EDIT_MODE_LAYOUTS_UPDATED" then
+      S.discoverTimer = CFG.DISCOVER_INTERVAL
+    end
     Weather.Refresh()
     if ns.IsOpen and ns.IsOpen() and ns.W and ns.W.Refresh then ns.W.Refresh() end
   end)
