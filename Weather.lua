@@ -39,12 +39,12 @@ ns.WEATHER_RANGES = {
   intensity = { 0.25, 2.0, 0.05 },
 }
 
--- 2x2 sprite sheet UV quadrants for weather_flake.tga (4 distinct snowflake crystals).
+-- 2x2 sprite sheet UV quadrants for weather_flake.tga (4 distinct snowflake crystals & bokeh puff).
 local FLAKE_QUADS = {
   { 0.0, 0.5, 0.0, 0.5 }, -- ornate 6-branch dendrite crystal
-  { 0.5, 1.0, 0.0, 0.5 }, -- lacy 6-point star / fern flake
-  { 0.0, 0.5, 0.5, 1.0 }, -- faceted hexagonal ice crystal plate
-  { 0.5, 1.0, 0.5, 1.0 }, -- soft feathered wind-blown flurry puff
+  { 0.5, 1.0, 0.0, 0.5 }, -- delicate lacy 6-point ice star crystal
+  { 0.0, 0.5, 0.5, 1.0 }, -- crystalline hexagonal faceted ice plate
+  { 0.5, 1.0, 0.5, 1.0 }, -- soft out-of-focus luminous bokeh snow puff
 }
 
 -- Known WoW Forever / Classic (+ Northrend future-proof) uiMapIDs for automatic zone weather.
@@ -170,6 +170,7 @@ local CFG = {
   MAX_EXT_BOXES = 24,
   MAX_COLLECT_BTNS = 160,
   BINS = 20,
+  RENDER_SEGS = 32,
   MAX_PILE_H = 14.0,
   MAX_EMBER_H = 4.6,
   MELT_RATE = 0.004,      -- ultra-gentle melt while snowing so hit-driven dunes remain crisp
@@ -916,8 +917,10 @@ local function ClearCap(cap)
   local bins, tex = cap.bins, cap.tex
   for k = 1, CFG.BINS do
     bins[k] = 0
-    SetTexShown(tex[k], false)
-    SetTexRot(tex[k], 0)
+  end
+  for s = 1, CFG.RENDER_SEGS do
+    SetTexShown(tex[s], false)
+    SetTexRot(tex[s], 0)
   end
   cap.boxId = nil
   cap.bottom = 0
@@ -1165,49 +1168,72 @@ local function TrySpawnDrip(x, y)
   return false
 end
 
--- Updates a cap slot's hit-driven snow dune ribbons (or ember glow), conforming to flat or curved dome profiles.
+-- Evaluates C2-continuous uniform cubic B-spline height on bins[1..binsN] at u in [0, 1] without mutating bins.
+local function SampleCapHeight(bins, binsN, u)
+  local pos = u * binsN + 0.5
+  local i = floor(pos)
+  local t = pos - i
+  local k0, k1, k2, k3 = i - 1, i, i + 1, i + 2
+  local b0 = k0 < 1 and (bins[1] * 0.42) or (k0 > binsN and (bins[binsN] * 0.42) or bins[k0])
+  local b1 = k1 < 1 and (bins[1] * 0.42) or (k1 > binsN and (bins[binsN] * 0.42) or bins[k1])
+  local b2 = k2 < 1 and (bins[1] * 0.42) or (k2 > binsN and (bins[binsN] * 0.42) or bins[k2])
+  local b3 = k3 < 1 and (bins[1] * 0.42) or (k3 > binsN and (bins[binsN] * 0.42) or bins[k3])
+  local om = 1.0 - t
+  local t2 = t * t
+  local t3 = t2 * t
+  return (b0 * (om * om * om)
+    + b1 * (3.0 * t3 - 6.0 * t2 + 4.0)
+    + b2 * (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0)
+    + b3 * t3) * 0.1666666667
+end
+
+-- Updates a cap slot's smooth C2-interpolated snowbank hills (or ember glow), conforming to flat or curved dome profiles.
 local function RenderCap(cap)
   local span = cap.right - cap.left
   if span <= 0 then return end
   local binsN = CFG.BINS
+  local maxSegs = CFG.RENDER_SEGS
   local bins, tex = cap.bins, cap.tex
   local isCinder = (S.activeEffect == "cinders")
   local isDome = (cap.shape == "dome" and cap.domeDrop > 0)
-  local overhang = isCinder and 1.4 or 2.0
+  local overhang = isCinder and 1.4 or 1.5
   local total = 0
   for k = 1, binsN do total = total + bins[k] end
   cap.total = total
 
-  -- Use enough segments on curved domes so even narrow bells follow the dome contour smoothly.
+  if total <= 0 then
+    for s = 1, maxSegs do SetTexShown(tex[s], false) end
+    return
+  end
+
+  -- Dense segment spacing + wide calibrated overlap fuses cos^2-feathered hills into a silky continuous drift.
   local segs
   if isDome then
-    segs = floor(span / 6 + 0.5)
-    if segs < 7 then segs = 7 elseif segs > binsN then segs = binsN end
+    segs = floor(span / 5.5 + 0.5)
+    if segs < 10 then segs = 10 elseif segs > 20 then segs = 20 end
   elseif span <= 56 then
-    segs = 4
+    segs = 8
   else
-    segs = floor(span / 14 + 0.5)
-    if segs < 4 then segs = 4 elseif segs > binsN then segs = binsN end
+    segs = floor(span / 10.5 + 0.5)
+    if segs < 12 then segs = 12 elseif segs > maxSegs then segs = maxSegs end
   end
 
   local glowPulse = isCinder and (0.78 + 0.22 * sin(S.simTime * 3.1 + cap.seed)) or 1.0
   local ov = S.overlay
-  -- Moderate overlap joins adjacent snowy bins smoothly while keeping unhit bare stretches empty.
-  local segW = min(span, (span / segs) * (isDome and 1.55 or 1.65))
+  local dx = span / segs
+  local segW = min(span * (isDome and 0.62 or 0.72), dx * (isDome and 3.65 or 3.85))
   local minH = isCinder and 0.25 or CFG.MIN_RENDER_H
 
   for s = 1, segs do
     local u = (s - 0.5) / segs
-    local binIdx = floor(u * binsN) + 1
-    if binIdx < 1 then binIdx = 1 elseif binIdx > binsN then binIdx = binsN end
-    local h = bins[binIdx]
+    local h = SampleCapHeight(bins, binsN, u)
     local t = tex[s]
     if h > minH then
-      local drawH = isCinder and (h * 1.15 + 1.8) or (h * 1.05 + 1.8)
+      local drawH = isCinder and (h * 1.15 + 2.0) or (isDome and (h * 0.92 + 2.4) or (h * 1.12 + 2.8))
       local cx = cap.left + u * span
       local x = cx - segW * 0.5
-      if x < cap.left - 1 then x = cap.left - 1 end
-      if x + segW > cap.right + 1 then x = cap.right + 1 - segW end
+      if x < cap.left - 2 then x = cap.left - 2 end
+      if x + segW > cap.right + 2 then x = cap.right + 2 - segW end
       local normT = u * 2 - 1
       local baseY = CapBaseY(cap, normT) - overhang
       t:SetSize(segW, drawH)
@@ -1219,18 +1245,18 @@ local function RenderCap(cap)
         SetTexRot(t, 0)
       end
       if isCinder then
-        local a = Clamp(h / CFG.MAX_EMBER_H, 0.15, 1.0) * 0.34 * glowPulse
+        local a = Clamp(h / CFG.MAX_EMBER_H, 0.12, 1.0) * 0.18 * glowPulse
         t:SetAlpha(a)
       else
-        local a = h < 2.2 and (0.38 + 0.58 * ((h - minH) / (2.2 - minH))) or 0.96
-        t:SetAlpha(Clamp(a, 0.30, 0.96))
+        local a = h < 1.8 and (0.46 + 0.52 * ((h - minH) / (1.8 - minH))) or 0.98
+        t:SetAlpha(Clamp(a, 0.38, 0.98))
       end
       SetTexShown(t, true)
     else
       SetTexShown(t, false)
     end
   end
-  for s = segs + 1, binsN do
+  for s = segs + 1, maxSegs do
     SetTexShown(tex[s], false)
   end
 end
@@ -1239,13 +1265,13 @@ end
 local function ConfigureCapArt(isCinder)
   for c = 1, CFG.MAX_BOXES do
     local tex = capPool[c].tex
-    for k = 1, CFG.BINS do
+    for s = 1, CFG.RENDER_SEGS do
       if isCinder then
-        SetTexArt(tex[k], TEX_MOUND, 1.00, 0.40, 0.08, "ADD")
+        SetTexArt(tex[s], TEX_MOUND, 1.00, 0.40, 0.08, "ADD")
       else
-        SetTexArt(tex[k], TEX_MOUND, 1.00, 1.00, 1.00, "BLEND")
+        SetTexArt(tex[s], TEX_MOUND, 1.00, 1.00, 1.00, "BLEND")
       end
-      SetTexQuad(tex[k], 0, 1, 0, 1)
+      SetTexQuad(tex[s], 0, 1, 0, 1)
     end
   end
 end
@@ -2741,11 +2767,13 @@ local function EnsureBuilt()
     local bins, tex = {}, {}
     for k = 1, CFG.BINS do
       bins[k] = 0
+    end
+    for s = 1, CFG.RENDER_SEGS do
       local t = ov:CreateTexture(nil, "ARTWORK")
       SetTexArt(t, TEX_MOUND, 1, 1, 1, "BLEND")
       t:ClearAllPoints()
       SetTexShown(t, false)
-      tex[k] = t
+      tex[s] = t
     end
     capPool[c] = {
       boxId = nil,
