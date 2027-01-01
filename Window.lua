@@ -346,18 +346,18 @@ local function RadarPage(page)
     "Overlay Map Scanlines", "Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch.")
 end
 
--- The page that stands in for the weather settings, which moved to Grand Weather UI: says so, and opens that addon when it
+-- The page that stands in for the weather settings, which moved to Grand Dynamic Interface Events: says so, and opens that addon when it
 -- is there.
 local function WeatherPage(page)
   W.Header(page, "Weather", 0, 0, MW)
   local note = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   note:SetPoint("TOPLEFT", 0, -28); note:SetWidth(MW); note:SetJustifyH("LEFT"); note:SetWordWrap(true)
   note:SetTextColor(0.75, 0.75, 0.75)
-  local open = W.Button(page, "Open Grand Weather UI", 0, -70, 200, function() GrandWeatherUI.Open() end)
+  local open = W.Button(page, "Open Grand Dynamic Interface Events", 0, -84, MW, function() GrandDIE.Open() end)
   W.OnRefresh(function()
-    local there = type(GrandWeatherUI) == "table"
-    note:SetText(there and L["Snow, rain and ashes have their own addon now, Grand Weather UI."]
-      or L["Snow, rain and ashes are now a separate addon, Grand Weather UI. Install it to use them; your weather settings carry over."])
+    local there = type(GrandDIE) == "table"
+    note:SetText(there and L["Snow, rain and ashes have their own addon now, Grand Dynamic Interface Events."]
+      or L["Snow, rain and ashes are now a separate addon, Grand Dynamic Interface Events. Install it to use them; your weather settings carry over."])
     open:SetShown(there); open:SetEnabled(there)
   end)
 end

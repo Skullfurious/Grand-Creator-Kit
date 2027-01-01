@@ -5,13 +5,13 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
-- Weather moved to its own addon, `GrandWeatherUI` (Unreleased). The Weather tab only opens it or says where it went. Checked offline only, like the two-page setup wizard.
+- Weather moved to its own addon, `GrandDIE` (Unreleased). The Weather tab only opens it or says where it went. Checked offline only, like the two-page setup wizard.
 - **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
 
-- Commands: `/gcre`, `/grandcreator`, `/gck`, `/gcreate` (append `setup` to open the setup wizard; plus shared `/gdebug` / `/gdebug creator`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`, `installed`). `weather` is from versions up to 0.1.1: never written or deleted, because Grand Weather UI copies it once. Licence: GPL-3.0-or-later.
+- Commands: `/gcre`, `/grandcreator`, `/gck`, `/gcreate` (append `setup` to open the setup wizard; plus shared `/gdebug` / `/gdebug creator`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`, `installed`). `weather` is from versions up to 0.1.1: never written or deleted, because Grand Dynamic Interface Events copies it once. Licence: GPL-3.0-or-later.
 - Version: `## Version` in the TOC and `ns.version` in `Core.lua`.
 - Globals: `GrandCreatorKit` (`Themes()`, `Register(client)`, `Open(id)`) and `GrandCreatorKit_Click` for the addon list.
 

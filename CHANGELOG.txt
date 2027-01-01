@@ -1,9 +1,9 @@
 Grand Creator Kit changelog
 
 Unreleased
-- Weather moved to a separate addon, Grand Weather UI, with everything the Weather tab had. Install it to keep snow, rain and ashes; it takes over your weather settings the first time both addons run. The Weather tab here now only opens it, and the weather switches in Grand Spotlight and `/gdebug weather` belong to it.
+- Weather moved to a separate addon, Grand Dynamic Interface Events, with everything the Weather tab had. Install it to keep snow, rain and ashes; it takes over your weather settings the first time both addons run. The Weather tab here now only opens it, and the weather switches in Grand Spotlight and `/gdebug weather` belong to it.
 - Setup wizard (`/gcre setup` or the Setup button; opens once on the first run, outside combat): a welcome page with the language, and a page with all built-in and saved themes shown live on your addons, Match All Grand Addons, Grand Minimap Button and Live Preview In The Game. Skip tour undoes the previewed theme.
-- Grand Weather UI is in the list of addons a theme can be used in.
+- Grand Dynamic Interface Events is in the list of addons a theme can be used in.
 - Slash Command Aliases: added `/gck` and `/gcreate` as slash command aliases alongside `/gcre` and `/grandcreator` (including `/gck setup` and `/gcreate setup`).
 - Scanline Scroll Speed & Physical-Pixel Snapping: unified the default horizontal scanline scroll speed to 2 px/s across all Grand addons, updated the Scanline Speed slider and theme validation to 0.5–20 px/s in 0.5 px/s steps (displayed to one decimal place), and updated `ThemeKit.lua` to snap scanline Y positions, line thickness, and spacing to whole physical screen pixels with guarded `SetSnapToPixelGrid`/`SetTexelSnappingBias` and a shared drift clock to eliminate subpixel shimmer and moire flicker.
 

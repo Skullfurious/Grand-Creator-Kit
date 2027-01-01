@@ -63,7 +63,7 @@ All seven standalone addons for WoW Forever share the 24 built-in themes, **Matc
 - **Grand Notifier** — Real-time combat, whisper, auction, mail, group, and character alerts with a swipeable tray and movable bell.
 - **Grand Radar** — Standalone see-through vector overlay map with walls, roads, solid objects, contours, and quest or service marks.
 - **Grand Spotlight** — Quick-search bar (`Ctrl+Space`) for slash commands, addon settings, live `[Setting]` and `[CVar]` toggles, and optional QuestieDB NPCs, quests, services, and places.
-- **Grand Weather UI** — Optional snow, rain, ashes and cinders over the interface, by zone and by the weather in the game.
+- **Grand Dynamic Interface Events** — Optional snow, rain, ashes and cinders over the interface, by zone and by the weather in the game.
 
 ---
 

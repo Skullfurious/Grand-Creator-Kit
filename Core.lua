@@ -15,7 +15,7 @@ ns.ADDONS = {
   { id = "GrandNotifier", title = "Grand Notifier" },
   { id = "GrandRadar", title = "Grand Radar" },
   { id = "GrandSpotlight", title = "Grand Spotlight" },
-  { id = "GrandWeatherUI", title = "Grand Weather UI" },
+  { id = "GrandDIE", title = "Grand Dynamic Interface Events" },
 }
 
 local clients = {} -- id -> what the addon passed to Register
@@ -86,7 +86,7 @@ frame:SetScript("OnEvent", function(_, event, name)
   if type(GrandCreatorKitDB) ~= "table" then GrandCreatorKitDB = {} end
   ns.db = GrandCreatorKitDB
   Defaults(ns.db, { themes = {}, copied = {}, live = true })
-  -- ns.db.weather holds the weather settings of version 0.1.1 and before. Weather is a separate addon now, Grand Weather UI,
+  -- ns.db.weather holds the weather settings of version 0.1.1 and before. Weather is a separate addon now, Grand Dynamic Interface Events,
   -- which copies them when it first runs. They stay here untouched, so that also works long after this update.
   ns.ApplyLocale()
   if ns.RegisterCreatorSettings then ns.RegisterCreatorSettings() end
