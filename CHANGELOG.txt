@@ -1,6 +1,12 @@
 Grand Creator Kit changelog
 
 Unreleased
+- Snow and ash banks are hilly: every element has its own dunes and dips, also when fully piled up, and the dunes slowly wander with the wind.
+- Gusts now and then blow a thin wisp of powder off a crest. Some of it settles on the next dune or on an element below. In ash weather a few faint embers fly along.
+- Frost and soot come in many patterns and are cut to the element: rounded corners on panels, round inside portraits, and one piece per icon on action bars.
+- Snow on a round portrait lies on the outside of its ring. On stacked action bars it leans against the row above. Snow on the Grand Notifier bell is smooth and follows the bell.
+- Snow, ash, frost and soot fade together with the element they lie on.
+- New water drops on the screen glass: round beads that sit and fade, and now and then a heavy drop that slides down in bursts. They keep to the edges of the screen, and out of the middle in combat.
 - Weather on replacement interfaces: player and target frames, the quest tracker and action bars are now found by what is on screen, so snow and ash also settle on interfaces that replace the game's own frames. Emptied or hidden originals no longer collect.
 - The main action bar no longer loses its snow when it sits in one line with the micro menu and the bag bar.
 - Stacked action bars collect only along the exposed top edge of each row.

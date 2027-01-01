@@ -5,7 +5,8 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
-- Latest: `Weather.lua` finds unit frames, action buttons and the quest panel with a budgeted `EnumerateFrames` walk (`SC`: unit token, secure action, background plus quest text) after Edit Mode and known names; frames without visible art never collect. Action bar rows mark bins under another row as covered (`MarkCoveredRows`). Frost follows the bank (`StepFrost`), and ash uses the same landing, slump, shake and corner code as snow. Not yet checked in game; real FlareUI frame names are unconfirmed, `/gdebug weather` prints what was found.
+- Latest: `Weather.lua` finds elements by what is on screen (`SC`), confirmed in game. Each bank fills up to its own outline (`HILL`, limits in `cap.lim`) that wanders with the wind; `BL` blows powder off crests; `FR` cuts frost to panels, portraits and action icons (`media\weather_frost.tga`, `weather_soot.tga`); everything takes the element's alpha. Drops on the glass are in `GL`, their settings in `GL.MELT`. Checked offline only: hills, blowing snow, frost placement, drops.
+- The edge sheets and the snow ball were drawn by a script kept outside this repository; the drop sheets come from the maintainer's rain-on-glass tool.
 - **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
 

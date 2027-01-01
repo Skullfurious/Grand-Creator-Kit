@@ -3,12 +3,15 @@ local _, ns = ...
 -- Zone-aware ambient UI weather engine:
 -- - Snow mode: 3 cinematic atmospheric depth layers (tiny fast-decaying distant specks that fade in the upper-to-mid
 --   sky without colliding with UI, crisp midground crystals with ~18% helical swirling flakes, and large sweeping
---   near-camera bokeh snow puffs), smooth periodic wind gusts, depth slip-past, glossy refractive screen-glass
---   droplets, underside UI element melting drips, corner frost rime that lasts as long as the bank, hit-driven snow dunes
---   with C2 B-spline curves and angle-of-repose slumping, curved dome profiles, and a dedicated 32-particle breakup
---   snow-puff sub-pool that heavy snowfall can never starve.
+--   near-camera bokeh snow puffs), smooth periodic wind gusts, depth slip-past, round water beads and a few sliding
+--   drops on the screen glass (GL), melt water under UI elements, hit-driven snow dunes with C2 B-spline curves and
+--   angle-of-repose slumping, curved dome profiles, and a dedicated 32-particle breakup snow-puff sub-pool that heavy
+--   snowfall can never starve.
+-- - Banks fill up to a hilly outline of their own that wanders with the wind (HILL), gusts now and then blow powder off a
+--   crest (BL), and frost is cut to the shape of its element (FR): rounded panel corners, a disc inside round portraits and
+--   a square per action icon. Hills and frost are seeded from the element's id, and all of it fades with the element.
 -- - Ashes & Cinders mode: ADD-blended flickering embers, falling ash flecks, ash dunes with glimmering embers on the same
---   boxes and shapes as snow, corner soot with a faint ember glow, and glowing flecks that drop from heavy ash banks.
+--   boxes, hills and shapes as snow, soot edges with a faint ember glow, and glowing flecks that drop from heavy ash banks.
 -- - Safe read-only auto-discovery of verified visible game and third-party UI frames, prioritizing WoW Forever
 --   16001 HUD Edit Mode bounding boxes (EditModeManagerFrame.registeredSystemFrames, paused while Edit Mode is
 --   open) with outer chat-above-tabs alignment, occupied action bars, native Damage Meter, existing unit/group/cast
@@ -18,7 +21,7 @@ local _, ns = ...
 --   their unit token, action buttons by their secure action, and the quest panel by its background and text.
 -- Runs on one unnamed click-through overlay frame with pre-allocated pools so OnUpdate performs zero allocations.
 local Kit = ns.ThemeKit
-local floor, min, max, abs, sin, cos, atan, random = math.floor, math.min, math.max, math.abs, math.sin, math.cos, math.atan, math.random
+local floor, min, max, abs, sin, cos, sqrt, exp, random = math.floor, math.min, math.max, math.abs, math.sin, math.cos, math.sqrt, math.exp, math.random
 local select, type, pcall = select, type, pcall
 
 local Weather = {}
@@ -26,10 +29,12 @@ ns.Weather = Weather
 
 local MEDIA = "Interface\\AddOns\\GrandCreatorKit\\media\\"
 local TEX_FLAKE = MEDIA .. "weather_flake.tga"
-local TEX_DROP = MEDIA .. "weather_drop.tga"
 local TEX_EMBER = MEDIA .. "weather_ember.tga"
 local TEX_MOUND = MEDIA .. "weather_mound.tga"
+local TEX_PUFF = MEDIA .. "weather_puff.tga" -- a small ball of snow, for curved and narrow banks
+-- Edge sheets, 8x4 cells: panel corners in rows 1 and 4, square action icons in row 2, discs in row 3.
 local TEX_FROST = MEDIA .. "weather_frost.tga"
+local TEX_SOOT = MEDIA .. "weather_soot.tga"
 
 local VALID_MODES = { off = true, auto = true, snow = true, cinders = true }
 local DEFAULT_DB = {
@@ -173,7 +178,6 @@ local CFG = {
   MAX_PARTICLES = 192,    -- 1..160 ambient falling/rising + 161..192 dedicated 32-slot breakup sub-pool
   AMBIENT_MAX = 160,
   BURST_START = 161,
-  MAX_DRIPS = 6,          -- concurrent screen-glass refractive snowdrops
   MAX_UI_DRIPS = 16,      -- dedicated underside UI element melting drip pool
   UI_DRIP_MIN_SNOW = 2.5, -- minimum bin snow height (px) before a UI frame drips
   MAX_BOXES = 36,
@@ -181,10 +185,15 @@ local CFG = {
   MAX_EM_SCAN = 96,
   MAX_EM_SKIP_LOG = 32,
   MAX_COLLECT_BTNS = 160,
+  MAX_ICONS = 72,         -- action icons with their own frost
+  MAX_ROW_ICONS = 14,     -- of which at most this many in one row
+  MAX_GRAINS = 36,        -- blown snow or ash in the air
   BINS = 20,
   RENDER_SEGS = 32,
-  MAX_PILE_H = 14.0,
-  MAX_ASH_H = 11.0,       -- ash settles a little lower than snow
+  MAX_PILE_H = 18.0,      -- highest dune on a wide box
+  RING_OUT = 1.09,        -- outer radius of a portrait's ring in portrait radii, measured on screenshots
+  PUFF_GAP = 2.7,         -- widest spacing (px) at which balls of snow still join into one smooth bank
+  MAX_ASH_H = 14.0,       -- ash settles a little lower than snow
   ASH_SETTLE_RATE = 1.1,  -- fine-ash deposits per second for every 100 px of box width at intensity 1
   MELT_RATE = 0.004,      -- ultra-gentle melt while snowing so hit-driven dunes remain crisp
   REPOSE_SLOPE = 2.2,     -- sandpile angle-of-repose threshold (px) before slumping to neighbor i+-1
@@ -580,10 +589,49 @@ local P = {
   lastBox = {},
 }
 
--- Parallel screen-glass melt & drip droplet arrays (snow mode only, zero OnUpdate allocations).
-local D = {
-  tex = {}, active = {}, x = {}, y = {}, startY = {}, vy = {},
-  age = {}, maxAge = {}, bloomDur = {}, holdDur = {}, slideDist = {}, baseW = {}, alpha = {},
+-- Water on the screen glass. Beads land, sit and fade (the arrays in D); a few heavy drops stick and slide (L). How often
+-- they come and how long they stay is in a settings table, GL.MELT for snow.
+local GL = {
+  MAX_BEADS = 16,
+  MAX_SLIDERS = 2,
+  BEADS = MEDIA .. "rain_beads.tga",
+  BEADS_SMALL = MEDIA .. "rain_beads_small.tga",
+  SLIDERS = MEDIA .. "rain_sliders.tga",
+  TRAILS = MEDIA .. "rain_trails.tga",
+  CELLS = {},            -- usable cells (0-based) of the 8x4 bead sheets
+  SMALL_MAX = 20,        -- beads up to this size use the small sheet
+  CENTRE_X = 0.28, CENTRE_Y = 0.30, -- half width and height of the central area, as fractions of the screen
+  MELT = {
+    gapMin = 1.6, gapMax = 3.6,   -- seconds between new drops at intensity 1
+    slideChance = 0.16,           -- share of drops in the side bands that are heavy
+    centreChance = 0.06,          -- chance that a drop may land in the central area out of combat
+    sitMin = 5.0, sitMax = 11.0,  -- seconds a bead stays before it fades
+  },
+  r = 1, g = 1, b = 1, tintTimer = 0,
+}
+for i = 0, 31 do
+  -- Cells 9, 13 and 30 (counted from 1) have a pointed side.
+  if i ~= 8 and i ~= 12 and i ~= 29 then GL.CELLS[#GL.CELLS + 1] = i end
+end
+local D = { tex = {}, active = {}, x = {}, y = {}, size = {}, age = {}, sit = {}, alpha = {} }
+local L = {
+  tex = {}, trail = {}, active = {}, x = {}, y = {}, startX = {}, startY = {}, size = {}, age = {}, hold = {}, push = {},
+  goal = {}, vy = {}, drift = {}, dist = {}, ending = {}, alpha = {}, col = {},
+}
+
+-- Hilly upper limit of each bank: how far (px) the wind has carried the dunes, and the wind they lean with (-1..1).
+local HILL = { shift = 0, lean = 0, cursor = 0 }
+-- Frost pictures on action icons, and the search for a button's icon region.
+local FR = {
+  n = 0, frame = {}, tex = {}, glow = {}, strength = {}, left = {}, right = {}, bottom = {}, top = {}, col = {}, used = {},
+  iconOf = setmetatable({}, { __mode = "k" }), -- icon region of a button, once found
+  scanBest = nil, scanArea = 0, scanButton = nil, scanL = 0, scanR = 0, scanB = 0, scanT = 0,
+}
+-- Snow or ash blown off a crest: at most two blows at once (cap .. strength) and the particles in the air.
+local BL = {
+  gustSeq = 0, cap = { 0, 0 }, bin = { 1, 1 }, delay = { 0, 0 }, left = { 0, 0 }, acc = { 0, 0 }, strength = { 1, 1 },
+  tex = {}, active = {}, veil = {}, x = {}, y = {}, vx = {}, vy = {}, w = {}, h = {}, age = {}, life = {}, alpha = {},
+  phase = {}, lastBox = {},
 }
 
 -- Dedicated underside UI element melting drip pool (16 pre-allocated textures, zero OnUpdate allocations).
@@ -611,7 +659,8 @@ for e = 1, CFG.MAX_EXT_BOXES do
     useSelection = false, emActionBar = false,
     shape = "flat", domeDrop = 0,
     partKind = nil, partFrame = nil, clipRef = nil, clipSide = nil,
-    isRow = false, probe = nil, coverN = 0, cover = {}, runL = {}, runR = {},
+    isRow = false, probe = nil, coverN = 0, coverSig = 0, cover = {}, runL = {}, runR = {},
+    btn = {}, btnN = 0, icoA = 1, icoN = 0,
   }
 end
 
@@ -736,6 +785,12 @@ local function SetTexArt(tex, path, r, g, b, blend)
   if type(tex.SetVertexColor) == "function" then tex:SetVertexColor(r, g, b, 1) end
 end
 
+-- Lets a texture sit between whole pixels where the client allows it, so small mounds keep their shape.
+local function SetTexSmooth(tex)
+  if type(tex.SetSnapToPixelGrid) == "function" then pcall(tex.SetSnapToPixelGrid, tex, false) end
+  if type(tex.SetTexelSnappingBias) == "function" then pcall(tex.SetTexelSnappingBias, tex, 0) end
+end
+
 -- Returns true when a frame name belongs to Grand Radar (always excluded from weather).
 local function IsRadarName(name)
   if not name then return false end
@@ -826,11 +881,18 @@ function Weather.ScreenDrops()
   return Weather.EnsureDB().screenDrops == true
 end
 
--- Hides and clears all screen-glass melt & drip droplets (zero allocations).
-local function ClearAllDrips()
-  for d = 1, CFG.MAX_DRIPS do
+-- Removes all beads, sliding drops and trails from the screen glass (zero allocations).
+function GL.Clear()
+  for d = 1, GL.MAX_BEADS do
     D.active[d] = false
     if D.tex[d] then SetTexShown(D.tex[d], false) end
+  end
+  for d = 1, GL.MAX_SLIDERS do
+    L.active[d] = false
+    if L.tex[d] then
+      SetTexShown(L.tex[d], false)
+      SetTexShown(L.trail[d], false)
+    end
   end
 end
 
@@ -842,12 +904,15 @@ local function ClearAllUIDrips()
   end
 end
 
--- Hides the corner frost (or soot) textures and their ember glow on one cap slot.
+-- Hides the frost (or soot) and ember glow of one cap slot, its action icons included.
 local function HideFrostTextures(cap)
   SetTexShown(cap.frostL, false)
   SetTexShown(cap.frostR, false)
   SetTexShown(cap.glowL, false)
   SetTexShown(cap.glowR, false)
+  for i = cap.icoA, cap.icoA + cap.icoN - 1 do
+    SetTexShown(FR.frame[i], false)
+  end
 end
 
 -- Hides and clears corner frost rime or soot across all cap slots (zero allocations).
@@ -863,11 +928,11 @@ local function ClearAllFrost()
   end
 end
 
--- Enables or disables optional glossy screen-glass snowdrops in snow mode.
+-- Enables or disables water drops on the screen glass in snow mode.
 function Weather.SetScreenDrops(on)
   Weather.EnsureDB().screenDrops = on and true or false
   if not Weather.EnsureDB().screenDrops then
-    ClearAllDrips()
+    GL.Clear()
   elseif S.dripCooldown > 2.5 then
     S.dripCooldown = 2.5
   end
@@ -1108,10 +1173,15 @@ local function ClearCap(cap)
   end
   for s = 1, CFG.RENDER_SEGS do
     SetTexShown(tex[s], false)
-    SetTexRot(tex[s], 0)
   end
   HideFrostTextures(cap)
   cap.boxId = nil
+  cap.fitId = nil
+  cap.edgeId = nil
+  cap.owner = nil
+  cap.alpha = 1
+  cap.icoA = 1
+  cap.icoN = 0
   cap.bottom = 0
   cap.visible = false
   cap.seen = false
@@ -1140,12 +1210,132 @@ local function ClearAllCaps()
   end
 end
 
--- Computes the curved or flat base surface Y height on cap at normalized coordinate t in [-1, 1].
+-- Returns the height of the cap's surface at t in [-1, 1]: level, or the arc of the circle that spans the box and drops
+-- domeDrop at its ends (a quarter ellipse when the drop is larger than half the width).
 local function CapBaseY(cap, t)
-  if cap.shape == "dome" and cap.domeDrop > 0 then
-    return cap.top - cap.domeDrop * (t * t)
+  local drop = cap.domeDrop
+  if cap.shape == "dome" and drop > 0 then
+    local half = (cap.right - cap.left) * 0.5
+    if drop < half then
+      local radius = (half * half + drop * drop) / (2 * drop)
+      return cap.top - radius + sqrt(radius * radius - t * t * half * half)
+    end
+    return cap.top - drop * (1 - sqrt(max(0, 1 - t * t)))
   end
   return cap.top
+end
+
+-- Returns a stable number (0..65520) for a box id.
+function HILL.Hash(id)
+  local h = 7
+  for i = 1, #id do h = (h * 31 + id:byte(i)) % 65521 end
+  return h
+end
+
+-- Returns the k-th stable pseudo-random number in [0, 1) of a seed.
+function HILL.Rnd(seed, k)
+  local v = sin(seed * 12.9898 + k * 78.233) * 43758.5453
+  return v - floor(v)
+end
+
+-- Returns the highest dune (px) that looks natural on an edge w px wide.
+function HILL.Highest(w)
+  return Clamp(3.2 + w * 0.062, 4.6, CFG.MAX_PILE_H)
+end
+
+-- Returns the relative limit (0..1) at u in [0, 1] of an edge w px wide: dunes of uneven place, width and height with dips
+-- between them, lower towards both ends. HILL.shift carries them along the edge; one that leaves at an end shrinks away
+-- there and returns at the other. HILL.lean makes them gentle to windward and steep on the sheltered side. A narrow edge
+-- has a single dune that wanders around the middle.
+function HILL.Shape(seed, u, w)
+  local n = w < 70 and 1 or Clamp(floor(w / 110 + 0.5) + 2, 3, 5)
+  local tallest = floor(HILL.Rnd(seed, 1) * n) + 1
+  local step = n == 1 and 1 or 1.4 / n
+  local best = 0
+  for i = 1, n do
+    local wide = (0.16 + 0.12 * HILL.Rnd(seed, i + 20)) * step
+    local tall = (i == tallest and 1 or 0.42 + 0.42 * HILL.Rnd(seed, i + 30))
+      * (0.86 + 0.14 * sin(HILL.Rnd(seed, i + 40) * 6.28 + S.simTime * (0.010 + 0.012 * HILL.Rnd(seed, i + 50))))
+    local at
+    if n == 1 then
+      at = 0.5 + 0.16 * sin(HILL.Rnd(seed, 11) * 6.28 + HILL.shift / w)
+      wide = wide * 1.6
+    else
+      at = (((i - 0.5 + (HILL.Rnd(seed, i + 10) - 0.5) * 0.5) * step + HILL.shift / w) % 1.4) - 0.2
+      local near = Clamp(min(at + 0.2, 1.2 - at) * 4, 0, 1)
+      tall = tall * near * near * (3 - 2 * near)
+    end
+    local d = u - at
+    d = d / (wide * (d > 0 and 1 - 0.45 * HILL.lean or 1 + 0.45 * HILL.lean))
+    best = max(best, tall * exp(-0.5 * d * d))
+  end
+  local t = Clamp(min(u, 1 - u) / min(0.5, 24 / w), 0, 1)
+  return (0.15 + 0.85 * best) * (0.22 + 0.78 * t * (2 - t))
+end
+
+-- Returns the limit (px) at u in [0, 1] of the exposed end of an action bar row, w px wide: a drift leaning against the row
+-- above, which stands at the left (wallLeft) or right. Height and slope differ from end to end.
+function HILL.Lean(seed, u, w, wallLeft)
+  local away = wallLeft and u or 1 - u
+  local high = (5.0 + 7.0 * HILL.Rnd(seed, 2)) * min(1.3, sqrt(w / 28))
+    * (0.90 + 0.10 * sin(HILL.Rnd(seed, 3) * 6.28 + S.simTime * 0.017))
+  return high * (0.10 + 0.90 * (1 - away) ^ (0.7 + 1.8 * HILL.Rnd(seed, 4)))
+end
+
+-- Returns the limit (px) of a cap at u in [0, 1] of its width, on the exposed stretch a..b (fractions of the width), for
+-- snow. a and b are 0 and 1 unless the box is an action bar row under another one.
+function HILL.At(cap, u, a, b)
+  local span = cap.right - cap.left
+  local w = max(1, (b - a) * span)
+  local seed = cap.seed + floor(a * 97)
+  u = Clamp((u - a) / max(0.001, b - a), 0.02, 0.98)
+  if w < 70 and (a > 0.001) ~= (b < 0.999) then return HILL.Lean(seed, u, w, a > 0.001) end
+  return HILL.Highest(w) * HILL.Shape(seed, u, w)
+end
+
+-- Fits the height limit of every bin to the hills as they are now. It always gives the same hills for the same box, wind and
+-- time, so a rescan changes nothing. What lies in a bin keeps its share of the limit: a full bank moves with its hills and
+-- a bare bin stays bare (zero allocations).
+function HILL.Fit(cap)
+  local sameBox = cap.fitId == cap.boxId
+  cap.fitId, cap.fitSig, cap.fitSpan = cap.boxId, cap.cover and cap.coverSig or 0, cap.right - cap.left
+  local lim, bins, cover, binsN = cap.lim, cap.bins, cap.cover, CFG.BINS
+  local open = 0
+  local scale = S.activeEffect == "cinders" and CFG.MAX_ASH_H / CFG.MAX_PILE_H or 1
+  local total, highest = 0, 0
+  for k = 1, binsN do
+    local h, old = 0, lim[k]
+    if not (cover and cover[k]) then
+      open = open + 1
+      cap.open[open] = k
+      h = HILL.At(cap, (k - 0.5) / binsN, cover and cap.runL[k] or 0, cover and cap.runR[k] or 1) * scale
+    end
+    if sameBox and old > 0 then bins[k] = bins[k] * h / old end
+    if bins[k] > h then bins[k] = h end
+    lim[k] = h
+    total = total + h
+    highest = max(highest, h)
+  end
+  cap.limTotal, cap.limMax = max(0.1, total), max(0.1, highest)
+end
+
+-- Fits the hills again when the box, its width or its exposed stretches changed.
+function HILL.Check(cap)
+  if cap.fitId ~= cap.boxId or cap.fitSig ~= (cap.cover and cap.coverSig or 0) or abs(cap.fitSpan - cap.right + cap.left) > 2 then
+    HILL.Fit(cap)
+  end
+end
+
+-- Lets the hills wander with the wind, about a dune's width in three minutes. The wind they follow swings round over a minute
+-- after a gust from the other side. Two boxes are refitted per update, in turn.
+function HILL.Step(dt)
+  HILL.lean = HILL.lean + (S.gustDir * 0.85 - HILL.lean) * min(1, dt / 45)
+  HILL.shift = HILL.shift + HILL.lean * 0.55 * dt
+  for _ = 1, 2 do
+    HILL.cursor = HILL.cursor % CFG.MAX_BOXES + 1
+    local cap = capPool[HILL.cursor]
+    if cap.visible then HILL.Fit(cap) end
+  end
 end
 
 -- Picks an X coordinate for a newly spawned top-edge snowflake (gently biased toward visible boxes).
@@ -1420,40 +1610,94 @@ local function SpawnBreakupPuffs(cap, count, strength, isCinder)
   return n
 end
 
--- Spawns one glossy refractive screen-glass snowdrop using weather_drop.tga when screenDrops is enabled (zero allocs).
-local function TrySpawnDrip(x, y)
-  if not Weather.ScreenDrops() then return false end
-  for d = 1, CFG.MAX_DRIPS do
+-- Returns true when (x, y) lies in the central area, where drops would be in the way.
+function GL.InCentre(x, y)
+  return abs(x / S.screenW - 0.5) < GL.CENTRE_X and abs(y / S.screenH - 0.5) < GL.CENTRE_Y
+end
+
+-- Picks a place for a drop near the edges of the screen: mostly the left and right bands, sometimes the top or bottom.
+function GL.PickSpot()
+  local w, h = S.screenW, S.screenH
+  if random() < 0.72 then
+    local x = random() * 0.19 * w
+    return random() < 0.5 and x or w - x, (0.10 + random() * 0.84) * h
+  end
+  return random() * w, random() < 0.6 and (0.83 + random() * 0.13) * h or (0.04 + random() * 0.13) * h
+end
+
+-- Every 20 s sets the tint of new drops from the time of day: near white by day, dim blue-grey at night.
+function GL.UpdateTint(dt)
+  GL.tintTimer = GL.tintTimer - dt
+  if GL.tintTimer > 0 then return end
+  GL.tintTimer = 20
+  local day = 1
+  if type(GetGameTime) == "function" then
+    local ok, hour, minute = pcall(GetGameTime)
+    hour = ok and SafeNum(hour) or nil
+    minute = ok and SafeNum(minute) or 0
+    if hour then day = Clamp(min(hour + minute / 60 - 5, 21 - hour - minute / 60) / 1.5, 0, 1) end
+  end
+  GL.r, GL.g, GL.b = 0.50 + 0.47 * day, 0.55 + 0.43 * day, 0.65 + 0.35 * day
+end
+
+-- Gives a texture a random round bead from the sheet that suits its size. The drop fills 52/64 of the picture.
+function GL.SetBeadArt(tex, size)
+  local cell = GL.CELLS[random(1, #GL.CELLS)]
+  local col, row = cell % 8, floor(cell / 8)
+  SetTexArt(tex, size <= GL.SMALL_MAX and GL.BEADS_SMALL or GL.BEADS, GL.r, GL.g, GL.b, "BLEND")
+  SetTexQuad(tex, col / 8, (col + 1) / 8, row / 4, (row + 1) / 4)
+end
+
+-- Puts one resting bead of the given size on the glass for sit seconds. Returns false when the pool is full.
+function GL.SpawnBead(x, y, size, sit)
+  for d = 1, GL.MAX_BEADS do
     if not D.active[d] then
-      local w = 13.0 + random() * 5.5
-      local a = 0.72 + random() * 0.20
-      local bloomDur = 0.30
-      local holdDur = 0.50 + random() * 0.50
-      local slideDist = 70.0 + random() * 100.0
       D.active[d] = true
-      D.x[d] = x
-      D.y[d] = y
-      D.startY[d] = y
-      D.vy[d] = 0
-      D.age[d] = 0
-      D.bloomDur[d] = bloomDur
-      D.holdDur[d] = holdDur
-      D.slideDist[d] = slideDist
-      D.maxAge[d] = bloomDur + holdDur + 4.8 + random() * 2.2
-      D.baseW[d] = w
-      D.alpha[d] = a
-      local tex = D.tex[d]
-      SetTexArt(tex, TEX_DROP, 0.94, 0.98, 1.00, "BLEND")
-      SetTexQuad(tex, 0, 1, 0.58, 1.0)
-      local h = w * 0.85
-      tex:SetSize(w * 0.55, h)
-      tex:SetAlpha(a * 0.30)
-      tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - w * 0.275, y - h * 0.5)
-      SetTexShown(tex, true)
+      D.x[d], D.y[d], D.size[d] = x, y, size
+      D.age[d], D.sit[d], D.alpha[d] = 0, sit, 0.90 + random() * 0.10
+      GL.SetBeadArt(D.tex[d], size)
+      D.tex[d]:SetAlpha(0)
+      SetTexShown(D.tex[d], true)
       return true
     end
   end
   return false
+end
+
+-- Puts one heavy drop on the glass that will slide down in bursts. Returns false when the pool is full.
+function GL.SpawnSlider(x, y, size)
+  for d = 1, GL.MAX_SLIDERS do
+    if not L.active[d] then
+      L.active[d] = true
+      L.x[d], L.y[d], L.startX[d], L.startY[d] = x, y, x, y
+      L.size[d], L.age[d], L.alpha[d] = size, 0, 0.92 + random() * 0.08
+      L.hold[d], L.push[d], L.goal[d] = 0.8 + random() * 1.8, 0.2 + random() * 0.4, 50 + random() * 80
+      L.vy[d], L.drift[d], L.ending[d] = 0, 0, 0
+      L.dist[d] = min(size * 4, 90 + random() * 110) -- a trail picture is four times as high as it is wide
+      L.col[d] = random(0, 3)
+      local cell = random(0, 7)
+      local col, row = cell % 4, floor(cell / 4)
+      SetTexArt(L.tex[d], GL.SLIDERS, GL.r, GL.g, GL.b, "BLEND")
+      SetTexQuad(L.tex[d], col / 4, (col + 1) / 4, row / 2, (row + 1) / 2)
+      SetTexArt(L.trail[d], GL.TRAILS, GL.r, GL.g, GL.b, "BLEND")
+      L.tex[d]:SetAlpha(0)
+      SetTexShown(L.tex[d], true)
+      return true
+    end
+  end
+  return false
+end
+
+-- Lets a drop form at (x, y) by the settings in cfg: a bead, or in the side bands now and then a heavy drop, which can
+-- slide straight down there without reaching the central area. Returns false when nothing was placed.
+function GL.Spawn(x, y, cfg)
+  if GL.InCentre(x, y) and (InCombat() or random() >= cfg.centreChance) then return false end
+  if abs(x / S.screenW - 0.5) > GL.CENTRE_X + 0.03 and y > S.screenH * 0.3 and random() < cfg.slideChance
+    and GL.SpawnSlider(x, y, 29 + random() * 15) then
+    return true
+  end
+  local r = random()
+  return GL.SpawnBead(x, y, 8 + 18 * r * r, cfg.sitMin + random() * (cfg.sitMax - cfg.sitMin))
 end
 
 -- Spawns one droplet of melt water (snow) or one glowing fleck (ash) under a piled bin of capIdx (zero allocs).
@@ -1481,8 +1725,8 @@ local function TrySpawnUIDrip(capIdx)
   local uPos = Clamp((pickK - 0.5 + (random() - 0.5) * 0.55) / binsN, 0.04, 0.96)
   local x = cap.left + uPos * span
   local baseY = CapBaseY(cap, uPos * 2 - 1) - 1.5
-  local w = 6.0 + random() * 2.2
-  local a = 0.72 + random() * 0.18
+  local w = 6.0 + random() * 2.4
+  local a = (0.84 + random() * 0.14) * cap.alpha
 
   U.active[slot] = true
   U.capIdx[slot] = capIdx
@@ -1498,20 +1742,17 @@ local function TrySpawnUIDrip(capIdx)
   U.alpha[slot] = a
 
   local tex = U.tex[slot]
-  local bw = w * 0.50
-  local bh = w * 0.65
+  local bw = w * 0.5
   if S.activeEffect == "cinders" then
     local col = EMBER_COLORS[random(2, #EMBER_COLORS)]
     SetTexArt(tex, TEX_EMBER, col[1], col[2], col[3], "ADD")
     SetTexQuad(tex, 0, 1, 0, 1)
-    bh = bw
   else
-    SetTexArt(tex, TEX_DROP, 0.90, 0.97, 1.00, "BLEND")
-    SetTexQuad(tex, 0, 1, 0.54, 1.0)
+    GL.SetBeadArt(tex, w)
   end
-  tex:SetSize(bw, bh)
+  tex:SetSize(bw, bw)
   tex:SetAlpha(a * 0.35)
-  tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - bw * 0.5, baseY - bh)
+  tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - bw * 0.5, baseY - bw)
   SetTexShown(tex, true)
   return true
 end
@@ -1535,17 +1776,15 @@ local function SampleCapHeight(bins, binsN, u)
     + b3 * t3) * 0.1666666667
 end
 
--- Updates a cap slot's smooth C2-interpolated snow or ash hills, conforming to flat or curved dome profiles and leaving
--- the parts of an action bar row that another row covers bare. Ash hills glimmer from grey to ember orange.
+-- Draws the snow or ash bank of a cap. Level edges use wide overlapping mounds along a smooth curve through the bins.
+-- Domes and the exposed ends of covered action bar rows use small balls side by side, which follow an arc or lean against
+-- the row above without steps. Ash hills glimmer from grey to ember orange (zero allocations).
 local function RenderCap(cap)
   local span = cap.right - cap.left
   if span <= 0 then return end
-  local binsN = CFG.BINS
-  local maxSegs = CFG.RENDER_SEGS
+  local binsN, maxSegs = CFG.BINS, CFG.RENDER_SEGS
   local bins, tex = cap.bins, cap.tex
   local isCinder = (S.activeEffect == "cinders")
-  local isDome = (cap.shape == "dome" and cap.domeDrop > 0)
-  local overhang = 1.5
   local total, maxBin = 0, 0
   for k = 1, binsN do
     local hk = bins[k]
@@ -1560,60 +1799,80 @@ local function RenderCap(cap)
     return
   end
 
-  -- Dense segment spacing + wide calibrated overlap fuses cos^2-feathered hills into a silky continuous drift.
-  local segs
-  if isDome then
-    segs = floor(span / 5.5 + 0.5)
-    if segs < 10 then segs = 10 elseif segs > 20 then segs = 20 end
-  elseif span <= 56 then
-    segs = 8
-  else
-    segs = floor(span / 10.5 + 0.5)
-    if segs < 12 then segs = 12 elseif segs > maxSegs then segs = maxSegs end
+  local isDome = (cap.shape == "dome" and cap.domeDrop > 0)
+  local cover, runL, runR = cap.cover, cap.runL, cap.runR
+  local exposed = cover and span * cap.openBins / binsN or span
+  local puffs = isDome or cover ~= nil and exposed / maxSegs <= CFG.PUFF_GAP
+  local segs = maxSegs
+  if puffs then
+    segs = Clamp(floor(exposed / 1.3 + 0.5), 16, maxSegs)
+  elseif not cover then
+    segs = Clamp(floor(span / 9.5 + 0.5), 12, maxSegs)
+  end
+  -- 0: mounds, 1: upper halves of balls on a level edge, 2: whole balls on a dome
+  local art = puffs and (isDome and 2 or 1) or 0
+  if art ~= cap.art then
+    cap.art = art
+    for s = 1, maxSegs do
+      tex[s]:SetTexture(puffs and TEX_PUFF or TEX_MOUND)
+      SetTexQuad(tex[s], 0, 1, 0, art == 1 and 0.5 or 1)
+    end
   end
 
   local ov = S.overlay
-  local cover, runL, runR = cap.cover, cap.runL, cap.runR
-  local dx = span / segs
-  local segW = min(span * (isDome and 0.62 or 0.72), dx * (isDome and 3.65 or 3.85))
+  local segW = min(span * 0.62, exposed / segs * 3.7)
   local minH = CFG.MIN_RENDER_H
+  local foot = Clamp(cap.limMax * 0.24, 1.2, 2.8)
+  local ashScale = isCinder and CFG.MAX_ASH_H / CFG.MAX_PILE_H or 1
+  local half, drop = span * 0.5, cap.domeDrop
+  local radius = isDome and (drop < half and (half * half + drop * drop) / (2 * drop) or half) or 0
 
   for s = 1, segs do
-    local u = (s - 0.5) / segs
-    local h = SampleCapHeight(bins, binsN, u)
+    local u, h
     local t = tex[s]
-    local lo, hi, w = cap.left, cap.right, segW
+    local lo, hi = cap.left - 1, cap.right + 1
     if cover then
-      local k = floor(u * binsN) + 1
-      if cover[k] then
-        h = 0
-      else
-        lo, hi = cap.left + runL[k] * span, cap.left + runR[k] * span
-        w = min(segW, hi - lo + 4)
-      end
+      -- Spread over the exposed bins only. Such an end is a bin or two wide, so its slope comes from the outline itself.
+      local pos = (s - 0.5) / segs * cap.openBins
+      local j = floor(pos)
+      local k = cap.open[j + 1] or binsN
+      local a, b = runL[k], runR[k]
+      u = Clamp((k - 1 + pos - j) / binsN, a, b)
+      h = bins[k] / max(0.1, cap.lim[k]) * HILL.At(cap, u, a, b) * ashScale
+      lo, hi = cap.left + a * span - 1, cap.left + b * span + 1
+    else
+      u = (s - 0.5) / segs
+      h = SampleCapHeight(bins, binsN, u)
     end
     if h > minH then
-      local drawH = isDome and (h * 0.92 + 2.4) or (h * 1.12 + 2.8)
-      local x = cap.left + u * span - w * 0.5
-      if x < lo - 2 then x = lo - 2 end
-      if x + w > hi + 2 then x = hi + 2 - w end
-      local normT = u * 2 - 1
-      local baseY = CapBaseY(cap, normT) - overhang
-      t:SetSize(w, drawH)
-      t:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", x, baseY)
+      local x, y = cap.left + u * span, CapBaseY(cap, u * 2 - 1)
+      local w, drawH
       if isDome then
-        local tilt = Clamp(atan(-4.0 * cap.domeDrop * normT / span), -0.55, 0.55)
-        SetTexRot(t, tilt)
+        -- Each ball rests on the curve, pushed out along its normal.
+        w = h + foot + 1.0
+        drawH = w
+        local nx = (u * 2 - 1) * half / radius
+        local out = w * 0.5 - 1.2
+        x, y = x + nx * out - w * 0.5, y + sqrt(max(0, 1 - nx * nx)) * out - w * 0.5
+      elseif puffs then
+        drawH = h + foot
+        w = max(5, drawH * 1.3)
+        x, y = Clamp(x, lo + w * 0.25, hi - w * 0.25) - w * 0.5, y - 1.5
       else
-        SetTexRot(t, 0)
+        w, drawH = segW, h * 1.10 + foot
+        x, y = x - w * 0.5, y - 1.5
+        if x < lo then x = lo end
+        if x + w > hi then x = hi - w end
       end
+      t:SetSize(w, drawH)
+      t:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", x, y)
       if isCinder then
-        local g = max(0, sin(S.simTime * 1.1 + s * 2.3 + cap.seed))
+        local g = max(0, sin(S.simTime * 1.1 + (puffs and s * 0.45 or s * 2.3) + cap.seed))
         g = g * g * 0.45
         t:SetVertexColor(0.40 + g, 0.36 + g * 0.22, 0.34 - g * 0.25, 1)
       end
       local a = h < 1.8 and (0.46 + 0.52 * ((h - minH) / (1.8 - minH))) or 0.98
-      t:SetAlpha(Clamp(a, 0.38, 0.98))
+      t:SetAlpha(Clamp(a, 0.38, 0.98) * cap.alpha)
       SetTexShown(t, true)
     else
       SetTexShown(t, false)
@@ -1624,60 +1883,183 @@ local function RenderCap(cap)
   end
 end
 
--- Renders the two mirrored corner textures of cap: icy frost in snow mode, soot with a faint pulsing ember glow in
--- cinders mode. A corner hidden under another action bar row stays bare (zero allocations).
+-- Creates one click-through frame for frost, below the snow overlay.
+function FR.NewHost(ov)
+  local f = CreateFrame("Frame", nil, ov)
+  f:SetAllPoints(ov)
+  f:EnableMouse(false)
+  FR.SetLayer(f, nil)
+  return f
+end
+
+-- Creates a hidden frost texture and the ember glow that lies on it in cinders mode.
+function FR.NewPair(host)
+  local tex = host:CreateTexture(nil, "ARTWORK")
+  local glow = host:CreateTexture(nil, "ARTWORK", nil, 1)
+  SetTexArt(tex, TEX_FROST, 0.84, 0.94, 1.00, "BLEND")
+  SetTexArt(glow, TEX_SOOT, 1.00, 0.42, 0.10, "ADD")
+  tex:ClearAllPoints()
+  glow:ClearAllPoints()
+  SetTexSmooth(tex)
+  SetTexSmooth(glow)
+  SetTexShown(tex, false)
+  SetTexShown(glow, false)
+  return tex, glow
+end
+
+-- Puts one of our frost frames just above the frame that draws obj (an icon or portrait), so that borders, cooldowns and
+-- texts in higher frames stay on top of it. Without obj it goes above the interface, right under the snow.
+function FR.SetLayer(host, obj)
+  local strata, level
+  if IsFrameObj(obj) then
+    local owner = obj
+    if type(obj.GetFrameLevel) ~= "function" and type(obj.GetParent) == "function" then
+      local ok, parent = pcall(obj.GetParent, obj)
+      owner = ok and IsFrameObj(parent) and parent or nil
+    end
+    if owner and type(owner.GetFrameStrata) == "function" and type(owner.GetFrameLevel) == "function" then
+      local okS, s = pcall(owner.GetFrameStrata, owner)
+      local okL, l = pcall(owner.GetFrameLevel, owner)
+      strata, level = okS and SafeStr(s) or nil, okL and SafeNum(l) or nil
+    end
+  end
+  if not (strata and level) then strata, level = "TOOLTIP", 0 end
+  pcall(host.SetFrameStrata, host, strata)
+  pcall(host.SetFrameLevel, host, level + 1)
+end
+
+-- Shows cell (row 0..3, col 0..7) of an edge sheet on tex, optionally mirrored.
+function FR.SetCell(tex, row, col, mirror)
+  local u0, u1 = col / 8 + 0.001, (col + 1) / 8 - 0.001
+  if mirror then u0, u1 = u1, u0 end
+  SetTexQuad(tex, u0, u1, row / 4 + 0.002, (row + 1) / 4 - 0.002)
+end
+
+-- Places a frost texture and its glow with their lower left corner at (x, y). The glow uses another pattern of the same
+-- shape, so embers shine between the soot.
+function FR.PlacePair(tex, glow, row, col, mirror, x, y, w, h)
+  FR.SetCell(tex, row, col, mirror)
+  FR.SetCell(glow, row, (col + 3) % 8, mirror)
+  tex:SetSize(w, h)
+  tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x, y)
+  glow:SetSize(w, h)
+  glow:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x, y)
+end
+
+-- Returns the side and the lower left corner of the frost disc of a dome. On a portrait the snow follows the outside of the
+-- ring and the disc stays within its inner edge (0.9 of the portrait); elsewhere it lies a little inside the dome.
+function FR.Disc(cap)
+  local half, drop = (cap.right - cap.left) * 0.5, cap.domeDrop
+  local radius = drop < half and (half * half + drop * drop) / (2 * drop) or half
+  local size = radius * 2 * (cap.owner and 0.9 / CFG.RING_OUT or 0.92)
+  return size, cap.left + half - size * 0.5, cap.top - radius - size * 0.5
+end
+
+-- Returns width, height and pattern (0..15) of the left or right corner of a flat cap. The two corners always differ.
+function FR.Corner(cap, isRight)
+  local boxW, boxH = cap.right - cap.left, max(20, cap.top - cap.bottom)
+  local seed = cap.seed
+  local w = Clamp(boxW * 0.22, 16, 42) * (0.84 + 0.30 * HILL.Rnd(seed, isRight and 52 or 51))
+  local h = Clamp(min(boxH * 0.72, w * (0.86 + 0.26 * HILL.Rnd(seed, isRight and 54 or 53))), 14, 46)
+  local pattern = floor(HILL.Rnd(seed, 55) * 16)
+  if isRight then pattern = (pattern + 1 + floor(HILL.Rnd(seed, 56) * 15)) % 16 end
+  if cap.cover then
+    local open = isRight and 1 - cap.runL[CFG.BINS] or cap.runR[1]
+    w = min(w, open * boxW)
+  end
+  return w, h, pattern
+end
+
+-- Lays out the frost of a cap without icons when its box or its place changed: a disc on a dome, otherwise two corners. A
+-- corner hidden under another action bar row stays bare (zero allocations).
+function FR.Place(cap)
+  if cap.edgeId == cap.boxId and cap.edgeL == cap.left and cap.edgeR == cap.right
+    and cap.edgeB == cap.bottom and cap.edgeT == cap.top then
+    return
+  end
+  cap.edgeId, cap.edgeL, cap.edgeR, cap.edgeB, cap.edgeT = cap.boxId, cap.left, cap.right, cap.bottom, cap.top
+  local seed, cover = cap.seed, cap.cover
+  cap.strongL, cap.strongR = 0.78 + 0.22 * HILL.Rnd(seed, 61), 0.78 + 0.22 * HILL.Rnd(seed, 62)
+  if cap.shape == "dome" and cap.domeDrop > 0 then
+    local size, x, y = FR.Disc(cap)
+    FR.PlacePair(cap.frostL, cap.glowL, 2, floor(HILL.Rnd(seed, 55) * 8), HILL.Rnd(seed, 57) < 0.5, x, y, size, size)
+    cap.cornerL, cap.cornerR = true, false
+    return
+  end
+  cap.cornerL = not (cover and cover[1])
+  cap.cornerR = not (cover and cover[CFG.BINS])
+  if cap.cornerL then
+    local w, h, pattern = FR.Corner(cap, false)
+    FR.PlacePair(cap.frostL, cap.glowL, pattern < 8 and 0 or 3, pattern % 8, false, cap.left, cap.top - h, w, h)
+  end
+  if cap.cornerR then
+    local w, h, pattern = FR.Corner(cap, true)
+    FR.PlacePair(cap.frostR, cap.glowR, pattern < 8 and 0 or 3, pattern % 8, true, cap.right - w, cap.top - h, w, h)
+  end
+end
+
+-- Adds the disc or corners of cap to the list out, in the form Weather.BoxEdges returns (diagnostics only).
+function FR.Describe(cap, out)
+  if cap.shape == "dome" and cap.domeDrop > 0 then
+    local size, x, y = FR.Disc(cap)
+    out[#out + 1] = { "disc", x, x + size, y, y + size, floor(HILL.Rnd(cap.seed, 55) * 8) }
+    return
+  end
+  local w, h, pattern = FR.Corner(cap, false)
+  out[#out + 1] = { "corner", cap.left, cap.left + w, cap.top - h, cap.top, pattern }
+  w, h, pattern = FR.Corner(cap, true)
+  out[#out + 1] = { "corner", cap.right - w, cap.right, cap.top - h, cap.top, pattern }
+end
+
+-- Draws the frost of cap at its current strength, or in cinders mode its soot with a faint pulsing ember glow: one picture
+-- per icon on an action bar row, otherwise the disc or corners of FR.Place (zero allocations).
 local function RenderCapFrost(cap)
-  local fl, fr = cap.frostL, cap.frostR
   local alpha = Clamp(cap.frost + cap.gustFrost, 0, 0.85)
-  local boxW = cap.right - cap.left
-  if not (cap.visible and Weather.FrostEffects()) or alpha <= 0.02 or boxW <= 12 then
+  if not (cap.visible and Weather.FrostEffects()) or alpha <= 0.02 or cap.right - cap.left <= 12 then
     HideFrostTextures(cap)
     return
   end
-  local boxH = max(20, cap.top - cap.bottom)
-  local fw = Clamp(boxW * 0.28, 18, 72)
-  local fh = Clamp(min(boxH * 0.72, fw * 0.92), 16, 64)
-  local showL, showR, wL, wR = true, true, fw, fw
-  local cover = cap.cover
-  if cover then
-    showL, showR = not cover[1], not cover[CFG.BINS]
-    if showL then wL = min(fw, cap.runR[1] * boxW + 4) end
-    if showR then wR = min(fw, (1 - cap.runL[CFG.BINS]) * boxW + 4) end
-  end
-  local topY = (cap.shape == "dome" and cap.domeDrop > 0) and (cap.top - cap.domeDrop * 0.35) or cap.top
-  local shimmer = abs(S.gustX) > 20 and (0.94 + 0.06 * sin(S.simTime * 2.2 + cap.seed)) or 1.0
-  local ov = S.overlay
-  local drawA = alpha * shimmer
   local isCinder = (S.activeEffect == "cinders")
+  local pulse = isCinder and 0.34 + 0.18 * sin(S.simTime * 1.7 + cap.seed) or 0
+  local drawA = min(1, alpha * 1.35) * cap.alpha
+  if abs(S.gustX) > 20 then drawA = drawA * (0.94 + 0.06 * sin(S.simTime * 2.2 + cap.seed)) end
 
-  fl:SetSize(wL, fh)
-  fl:SetAlpha(drawA)
-  fl:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", cap.left - 2, topY - fh + 2)
-  SetTexShown(fl, showL)
-
-  fr:SetSize(wR, fh)
-  fr:SetAlpha(drawA)
-  fr:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", cap.right - wR + 2, topY - fh + 2)
-  SetTexShown(fr, showR)
-
-  local gl, gr = cap.glowL, cap.glowR
-  if isCinder then
-    local glowA = alpha * (0.30 + 0.16 * sin(S.simTime * 1.7 + cap.seed))
-    gl:SetSize(wL * 0.8, fh * 0.8)
-    gl:SetAlpha(glowA)
-    gl:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", cap.left - 2, topY - fh * 0.8 + 2)
-    gr:SetSize(wR * 0.8, fh * 0.8)
-    gr:SetAlpha(glowA)
-    gr:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", cap.right - wR * 0.8 + 2, topY - fh * 0.8 + 2)
+  local icons = cap.icoN > 0
+  for i = cap.icoA, cap.icoA + cap.icoN - 1 do
+    FR.frame[i]:SetAlpha(drawA * FR.strength[i])
+    if isCinder then FR.glow[i]:SetAlpha(pulse) end
+    SetTexShown(FR.glow[i], isCinder)
+    SetTexShown(FR.frame[i], true)
   end
-  SetTexShown(gl, isCinder and showL)
-  SetTexShown(gr, isCinder and showR)
+
+  if not icons then
+    FR.Place(cap)
+    local aL, aR = drawA * cap.strongL, drawA * cap.strongR
+    cap.frostL:SetAlpha(aL)
+    cap.frostR:SetAlpha(aR)
+    cap.glowL:SetAlpha(aL * pulse)
+    cap.glowR:SetAlpha(aR * pulse)
+  end
+  SetTexShown(cap.frostL, not icons and cap.cornerL)
+  SetTexShown(cap.frostR, not icons and cap.cornerR)
+  SetTexShown(cap.glowL, isCinder and not icons and cap.cornerL)
+  SetTexShown(cap.glowR, isCinder and not icons and cap.cornerR)
 end
 
--- Configures bank and corner art on every cap slot for snow or ash.
+-- Gives one frost texture the sheet and tint of snow or ash.
+function FR.SetArt(tex, isCinder)
+  if isCinder then
+    SetTexArt(tex, TEX_SOOT, 0.16, 0.11, 0.09, "BLEND")
+  else
+    SetTexArt(tex, TEX_FROST, 0.84, 0.94, 1.00, "BLEND")
+  end
+end
+
+-- Configures bank and edge art on every cap slot and icon for snow or ash.
 local function ConfigureCapArt(isCinder)
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
+    cap.art = -1
     for s = 1, CFG.RENDER_SEGS do
       if isCinder then
         SetTexArt(cap.tex[s], TEX_MOUND, 0.40, 0.36, 0.34, "BLEND")
@@ -1685,13 +2067,11 @@ local function ConfigureCapArt(isCinder)
         SetTexArt(cap.tex[s], TEX_MOUND, 1.00, 1.00, 1.00, "BLEND")
       end
     end
-    if isCinder then
-      cap.frostL:SetVertexColor(0.16, 0.11, 0.09, 1)
-      cap.frostR:SetVertexColor(0.16, 0.11, 0.09, 1)
-    else
-      cap.frostL:SetVertexColor(0.84, 0.94, 1.00, 1)
-      cap.frostR:SetVertexColor(0.84, 0.94, 1.00, 1)
-    end
+    FR.SetArt(cap.frostL, isCinder)
+    FR.SetArt(cap.frostR, isCinder)
+  end
+  for i = 1, CFG.MAX_ICONS do
+    FR.SetArt(FR.tex[i], isCinder)
   end
 end
 
@@ -1749,6 +2129,7 @@ local function AddExternalRect(id, bl, br, bb, bt, isChat, frameRef, topPad, uni
   slot.isRow = false
   slot.probe = nil
   slot.coverN = 0
+  slot.btnN, slot.icoN = 0, 0
   return slot, nil
 end
 
@@ -2227,8 +2608,9 @@ end
 
 -- Records one finished run of buttons as an action bar row box. With sys it is a row of that Edit Mode bar; without,
 -- a row built from button names and the on-screen walk, which must be at least two buttons and 28 px wide.
+-- The buttons themselves (BTN.idx[from] onwards) are kept for the frost on their icons.
 -- Returns true, or false and a skip reason.
-local function AddButtonRun(sys, boxId, gate, rowNum, l, r, b, t, count, probe)
+local function AddButtonRun(sys, boxId, gate, rowNum, l, r, b, t, count, from)
   if sys then
     if r - l < 14 then return false, "small" end
   elseif count < 2 or r - l < 28 then
@@ -2243,7 +2625,11 @@ local function AddButtonRun(sys, boxId, gate, rowNum, l, r, b, t, count, probe)
   end
   if not slot then return false, reason end
   slot.isRow = true
-  slot.probe = probe
+  slot.btnN = min(count, CFG.MAX_ROW_ICONS)
+  for i = 1, slot.btnN do
+    slot.btn[i] = BTN.ref[BTN.idx[from + i - 1]]
+  end
+  slot.probe = slot.btn[1]
   return true
 end
 
@@ -2284,7 +2670,7 @@ local function AddButtonRows(sys, boxId, gate)
       bIdx[j + 1] = key
     end
 
-    local first = bIdx[pos]
+    local first, from = bIdx[pos], pos
     local runL, runR, runB, runT = bL[first], bR[first], bB[first], bT[first]
     local runW, runCount = bW[first], 1
     for i = pos + 1, bandEnd + 1 do
@@ -2293,14 +2679,14 @@ local function AddButtonRows(sys, boxId, gate)
         runR, runB, runT = max(runR, bR[k]), min(runB, bB[k]), max(runT, bT[k])
         runW, runCount = runW + bW[k], runCount + 1
       else
-        local ok, why = AddButtonRun(sys, boxId, gate, rowNum + 1, runL, runR, runB, runT, runCount, BTN.ref[first])
+        local ok, why = AddButtonRun(sys, boxId, gate, rowNum + 1, runL, runR, runB, runT, runCount, from)
         if ok then
           rowNum, added = rowNum + 1, added + 1
         else
           reason = why
         end
         if k then
-          first = k
+          first, from = k, i
           runL, runR, runB, runT = bL[k], bR[k], bB[k], bT[k]
           runW, runCount = bW[k], 1
         end
@@ -2355,12 +2741,13 @@ local function DiscoverActionBars()
 end
 
 -- Marks which bins of each action bar row lie directly under another row, so only the exposed top edge collects.
--- For exposed bins it also stores the limits of the exposed stretch as fractions of the row (zero allocations).
+-- For exposed bins it also stores the limits of the exposed stretch as fractions of the row, and for the whole row a
+-- number that changes with them (zero allocations).
 local function MarkCoveredRows()
   local binsN = CFG.BINS
   for e = 1, S.extCount do
     local ex = extPool[e]
-    ex.coverN = 0
+    ex.coverN, ex.coverSig = 0, 0
     if ex.isRow then
       local span = ex.right - ex.left
       local reach = max(6, (ex.top - ex.bottom) * 0.35)
@@ -2384,8 +2771,123 @@ local function MarkCoveredRows()
         ex.runL[k] = (lo - ex.left) / span
         ex.runR[k] = (hi - ex.left) / span
         if covered then ex.coverN = ex.coverN + 1 end
+        ex.coverSig = ex.coverSig + k * (covered and 7 or ex.runL[k] + 3 * ex.runR[k])
       end
     end
+  end
+end
+
+-- Looks through the regions of FR.scanButton for its icon: the smallest painted picture under the overlay layers that still
+-- fills most of the button. Borders and glows are as large as the button or larger.
+function FR.ScanRegions(...)
+  local bw, bh = FR.scanR - FR.scanL, FR.scanT - FR.scanB
+  for i = 1, select("#", ...) do
+    local reg = select(i, ...)
+    if IsFrameObj(reg) and type(reg.GetTexture) == "function" and type(reg.GetDrawLayer) == "function" and IsPaintedTexture(reg) then
+      local ok, layer = pcall(reg.GetDrawLayer, reg)
+      layer = ok and SafeStr(layer) or nil
+      local l, r, b, t = ReadRectRaw(reg)
+      if l and (layer == "BACKGROUND" or layer == "BORDER" or layer == "ARTWORK")
+        and r - l >= bw * 0.6 and t - b >= bh * 0.6 and (r - l) * (t - b) < FR.scanArea then
+        FR.scanBest, FR.scanArea = reg, (r - l) * (t - b)
+      end
+    end
+  end
+end
+
+-- Passes the regions of FR.scanButton to FR.ScanRegions (called through pcall).
+function FR.PollRegions() FR.ScanRegions(FR.scanButton:GetRegions()) end
+
+-- Returns reg and its rect when it lies on a button with the given rect and fills at least half of it, or nil.
+function FR.ReadIcon(reg, bl, br, bb, bt)
+  if not IsFrameObj(reg) then return nil end
+  local l, r, b, t = ReadRectRaw(reg)
+  if not l or l < bl - 3 or r > br + 3 or b < bb - 3 or t > bt + 3 then return nil end
+  if r - l < (br - bl) * 0.5 or t - b < (bt - bb) * 0.5 then return nil end
+  return reg, l, r, b, t
+end
+
+-- Finds the icon region of a button by its usual keys and global name, then by its looks. A found region is remembered.
+-- Returns the region and its rect, or nil.
+function FR.FindIcon(btn, bl, br, bb, bt)
+  local reg, l, r, b, t = FR.ReadIcon(FR.iconOf[btn], bl, br, bb, bt)
+  if reg then return reg, l, r, b, t end
+  reg, l, r, b, t = FR.ReadIcon(btn.icon, bl, br, bb, bt)
+  if not reg then reg, l, r, b, t = FR.ReadIcon(btn.Icon, bl, br, bb, bt) end
+  if not reg and type(btn.GetName) == "function" then
+    local ok, name = pcall(btn.GetName, btn)
+    name = ok and SafeStr(name) or nil
+    if name then reg, l, r, b, t = FR.ReadIcon(_G[name .. "Icon"], bl, br, bb, bt) end
+  end
+  if not reg and type(btn.GetRegions) == "function" then
+    FR.scanButton, FR.scanBest, FR.scanArea = btn, nil, (br - bl + 3) * (bt - bb + 3)
+    FR.scanL, FR.scanR, FR.scanB, FR.scanT = bl, br, bb, bt
+    pcall(FR.PollRegions)
+    reg, l, r, b, t = FR.ReadIcon(FR.scanBest, bl, br, bb, bt)
+    FR.scanButton, FR.scanBest = nil, nil
+  end
+  if reg then FR.iconOf[btn] = reg end
+  return reg, l, r, b, t
+end
+
+-- Lays one frost picture over the icon of the j-th button of row ex: inside the icon's edge by a hair, or by the width of a
+-- border when the icon fills its whole button, because then the border is drawn over the icon's rim. The heavy corners of
+-- the art are on the left, away from the key binding and the count. Returns false when the button has no usable rect.
+function FR.AddIcon(btn, ex, j)
+  local bl, br, bb, bt = ReadRectRaw(btn)
+  if not bl or br - bl < 12 or bt - bb < 12 then return false end
+  local size = min(br - bl, bt - bb)
+  local reg, l, r, b, t = FR.FindIcon(btn, bl, br, bb, bt)
+  local inset = 0.8
+  if not reg then
+    l, r, b, t, inset = bl, br, bb, bt, size * 0.10
+  elseif (br - bl) - (r - l) < 3 and (bt - bb) - (t - b) < 3 then
+    inset = max(1.5, size * 0.07)
+  end
+  l, r, b, t = l + inset, r - inset, b + inset, t - inset
+
+  local i = FR.n + 1
+  local f, seed = FR.frame[i], HILL.Hash(ex.id)
+  FR.n = i
+  FR.SetLayer(f, reg)
+  local col = (seed + j * 3) % 8 -- never the same as the button beside it
+  if FR.left[i] ~= l or FR.right[i] ~= r or FR.bottom[i] ~= b or FR.top[i] ~= t or FR.col[i] ~= col then
+    FR.left[i], FR.right[i], FR.bottom[i], FR.top[i], FR.col[i] = l, r, b, t, col
+    f:ClearAllPoints()
+    f:SetSize(r - l, t - b)
+    f:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", l, b)
+    FR.SetCell(FR.tex[i], 1, col, false)
+    FR.SetCell(FR.glow[i], 1, (col + 3) % 8, false)
+  end
+  local bin = Clamp(floor(((l + r) * 0.5 - ex.left) / (ex.right - ex.left) * CFG.BINS) + 1, 1, CFG.BINS)
+  FR.strength[i] = (0.70 + 0.30 * HILL.Rnd(seed, j + 70)) * (ex.coverN > 0 and ex.cover[bin] and 0.60 or 1)
+  return true
+end
+
+-- Gives every discovered action bar row its share of the icon pool.
+function FR.CollectIcons()
+  FR.n = 0
+  if not S.built then return end
+  for e = 1, S.extCount do
+    local ex = extPool[e]
+    ex.icoA, ex.icoN = FR.n + 1, 0
+    for j = 1, ex.btnN do
+      if FR.n >= CFG.MAX_ICONS then break end
+      if FR.AddIcon(ex.btn[j], ex, j) then ex.icoN = ex.icoN + 1 end
+    end
+  end
+end
+
+-- After a scan hides icon frost that no visible row owns any more, and follows portraits whose frame level changed.
+function FR.Sweep()
+  for i = 1, CFG.MAX_ICONS do FR.used[i] = false end
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    for i = cap.icoA, cap.icoA + cap.icoN - 1 do FR.used[i] = true end
+    if cap.owner then FR.SetLayer(cap.host, cap.owner) end
+  end
+  for i = 1, CFG.MAX_ICONS do
+    if not FR.used[i] then SetTexShown(FR.frame[i], false) end
   end
 end
 
@@ -2784,6 +3286,14 @@ local function UnitNameBarTopPad(frame, unitToken, bL, bR, bT)
   return 0
 end
 
+-- Returns the collecting edge for a round portrait with the given rect: left, right, top and domeDrop of the upper arc along
+-- the outside of its ring.
+local function PortraitDome(pL, pR, pB, pT)
+  local radius = (pR - pL) * 0.5 * CFG.RING_OUT
+  local half, mid = radius * 0.80, (pL + pR) * 0.5
+  return mid - half, mid + half, (pB + pT) * 0.5 + radius, radius * 0.40
+end
+
 -- Splits a visible PlayerFrame, TargetFrame, or FocusFrame into two tightly fitted boxes:
 -- "<prefix>.portrait" (curved dome over the circular portrait) and "<prefix>.bar" (flat clipped health/name bar).
 -- Returns true when both parts were registered, or false so the caller falls back to the single main frame rect.
@@ -2817,11 +3327,8 @@ local function DiscoverUnitFrameParts(frame, keyPrefix, unitToken, source, gate)
   end
   if not (barObj and bL) then return false end
 
-  local pW = pR - pL
-  local pInset = Clamp(pW * 0.12, 3, 12)
-  local domeDrop = Clamp(pW * 0.35, 8, max(16, pW * 0.175))
-  local portL, portR = pL + pInset, pR - pInset
-  if (portR - portL) < 18 then return false end
+  if pR - pL < 24 then return false end
+  local portL, portR, portT, domeDrop = PortraitDome(pL, pR, pB, pT)
 
   local pMidX = (pL + pR) * 0.5
   local refMidX = (barObj == frame) and ((uL + uR) * 0.5) or ((bL + bR) * 0.5)
@@ -2839,7 +3346,7 @@ local function DiscoverUnitFrameParts(frame, keyPrefix, unitToken, source, gate)
 
   local barPad = (barObj ~= frame) and UnitNameBarTopPad(frame, unitToken, barL, barR, bT) or 0
   local portId, barId = GetUnitPartIds(keyPrefix)
-  local pSlot = AddExternalRect(portId, portL, portR, pB, pT, false, frame, 0, unitToken, source, gate, false, false)
+  local pSlot = AddExternalRect(portId, portL, portR, pB, portT, false, frame, 0, unitToken, source, gate, false, false)
   if not pSlot then return false end
   pSlot.shape = "dome"
   pSlot.domeDrop = domeDrop
@@ -3409,6 +3916,7 @@ local function DiscoverExternalBoxes()
   -- 3. Fallback action/stance/pet/bag/micro bar rows (deduplicated against Edit Mode bars).
   DiscoverActionBars()
   MarkCoveredRows()
+  FR.CollectIcons()
 
   -- 4. Fallback quest tracker, minimap, unit frames, damage meters, plus Bags and Popup windows. Names come first only
   --    because they are cheap; whatever they miss is taken from the on-screen walk.
@@ -3457,9 +3965,10 @@ local function ResolveBoxShape(box, ratio)
   return "dome", drop
 end
 
--- Assigns or updates one active cap slot in capPool. ext is the discovered box behind it, whose covered bins (an action
--- bar row under another row) are emptied and stay closed (zero allocations).
-local function UpsertCap(boxId, bl, br, bb, bt, isChat, shape, domeDrop, source, ext)
+-- Assigns or updates one active cap slot in capPool. ext is the discovered box behind it: its covered bins (an action bar
+-- row under another row) are emptied and stay closed, its icons or portrait take the frost. Snow and frost take the
+-- effective alpha of frame, or of the discovered frame and part (zero allocations).
+local function UpsertCap(boxId, bl, br, bb, bt, isChat, shape, domeDrop, source, ext, frame)
   local slot
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
@@ -3471,7 +3980,16 @@ local function UpsertCap(boxId, bl, br, bb, bt, isChat, shape, domeDrop, source,
     end
   end
   if slot then
-    slot.boxId = boxId
+    if slot.boxId ~= boxId then
+      slot.boxId = boxId
+      slot.seed = HILL.Hash(boxId)
+      slot.owner = ext and ext.partKind == "unit_portrait" and ext.partFrame or nil
+      FR.SetLayer(slot.host, slot.owner)
+    end
+    local seen = frame or ext and (ext.frame or ext.probe)
+    local alpha = seen and EffectiveAlpha(seen) or 1
+    if ext and ext.partFrame then alpha = min(alpha, EffectiveAlpha(ext.partFrame)) end
+    slot.alpha = Clamp(alpha, 0, 1)
     slot.left = bl
     slot.right = br
     slot.bottom = bb or (bt - 24)
@@ -3485,6 +4003,7 @@ local function UpsertCap(boxId, bl, br, bb, bt, isChat, shape, domeDrop, source,
     if ext and ext.coverN > 0 then
       slot.cover, slot.runL, slot.runR = ext.cover, ext.runL, ext.runR
       slot.openBins = CFG.BINS - ext.coverN
+      slot.coverSig = ext.coverSig
       for k = 1, CFG.BINS do
         if ext.cover[k] then slot.bins[k] = 0 end
       end
@@ -3492,6 +4011,12 @@ local function UpsertCap(boxId, bl, br, bb, bt, isChat, shape, domeDrop, source,
       slot.cover, slot.runL, slot.runR = nil, nil, nil
       slot.openBins = CFG.BINS
     end
+    if ext and ext.icoN > 0 then
+      slot.icoA, slot.icoN = ext.icoA, ext.icoN
+    else
+      slot.icoA, slot.icoN = 1, 0
+    end
+    HILL.Check(slot)
   end
 end
 
@@ -3508,7 +4033,7 @@ local function SyncCaps(runDiscovery)
       local bl, br, bt, bb, ratio = ReadFrameBounds(box.frame, box.insetX, box.topOffset, nil)
       if bl then
         local shape, domeDrop = ResolveBoxShape(box, ratio)
-        UpsertCap(box.id, bl, br, bb, bt, false, shape, domeDrop, "registered")
+        UpsertCap(box.id, bl, br, bb, bt, false, shape, domeDrop, "registered", nil, box.frame)
       end
     end
   end
@@ -3534,14 +4059,9 @@ local function SyncCaps(runDiscovery)
                 if IsVisiblyShown(ex.frame) and IsVisiblyShown(ex.partFrame) then
                   local pl, pr, pb, pt = ReadRectRaw(ex.partFrame)
                   if pl and (pr - pl) >= 24 then
-                    local pW = pr - pl
-                    local pInset = Clamp(pW * 0.12, 3, 12)
-                    local drop = Clamp(pW * 0.35, 8, max(16, pW * 0.175))
-                    local bl, br = pl + pInset, pr - pInset
-                    if (br - bl) >= 18 then
-                      ex.left, ex.right, ex.bottom, ex.top, ex.domeDrop = bl, br, pb, pt, drop
-                      UpsertCap(ex.id, bl, br, pb, pt, false, "dome", drop, ex.source)
-                    end
+                    local bl, br, bt, drop = PortraitDome(pl, pr, pb, pt)
+                    ex.left, ex.right, ex.bottom, ex.top, ex.domeDrop = bl, br, pb, bt, drop
+                    UpsertCap(ex.id, bl, br, pb, bt, false, "dome", drop, ex.source, ex)
                   end
                 end
               elseif ex.partKind == "unit_bar" then
@@ -3563,7 +4083,7 @@ local function SyncCaps(runDiscovery)
                     end
                     if (br - bl) >= 24 then
                       ex.left, ex.right, ex.bottom, ex.top = bl, br, bb, bt
-                      UpsertCap(ex.id, bl, br, bb, bt, false, "flat", 0, ex.source)
+                      UpsertCap(ex.id, bl, br, bb, bt, false, "flat", 0, ex.source, ex)
                     end
                   end
                 end
@@ -3585,7 +4105,7 @@ local function SyncCaps(runDiscovery)
                       if hb and hb < bb then bb = hb end
                     end
                     ex.left, ex.right, ex.bottom, ex.top = bl, br, bb, bt
-                    UpsertCap(ex.id, bl, br, bb, bt, false, "flat", 0, ex.source)
+                    UpsertCap(ex.id, bl, br, bb, bt, false, "flat", 0, ex.source, ex)
                   end
                 end
               elseif ex.emActionBar then
@@ -3597,14 +4117,14 @@ local function SyncCaps(runDiscovery)
                   local bl, br, bb, bt = ReadEditModeRect(ex.frame, true)
                   if bl then
                     ex.left, ex.right, ex.bottom, ex.top = bl, br, bb, bt
-                    UpsertCap(ex.id, bl, br, bb, bt, ex.isChat, "flat", 0, ex.source)
+                    UpsertCap(ex.id, bl, br, bb, bt, ex.isChat, "flat", 0, ex.source, ex)
                   end
                 end
               else
                 local bl, br, bt, bb = ReadFrameBounds(ex.frame, 2, ex.topPad, 0.72)
                 if bl then
                   ex.left, ex.right, ex.bottom, ex.top = bl, br, bb, bt
-                  UpsertCap(ex.id, bl, br, bb, bt, ex.isChat, "flat", 0, ex.source)
+                  UpsertCap(ex.id, bl, br, bb, bt, ex.isChat, "flat", 0, ex.source, ex)
                 end
               end
             end
@@ -3622,6 +4142,7 @@ local function SyncCaps(runDiscovery)
       ClearCap(cap)
     end
   end
+  if runDiscovery then FR.Sweep() end
 end
 
 -- Shake impulse listener: dislodges accumulated snow or ash off the named box with guaranteed breakup puffs.
@@ -3742,7 +4263,7 @@ local function StepWind(dt)
     if S.gustTimer <= 0 then
       S.gustDur = 2.6 + random() * 1.8
       S.gustAge = 0
-      S.gustDir = random() < 0.5 and -1 or 1
+      if random() < 0.14 then S.gustDir = -S.gustDir end -- the wind mostly keeps its side, so dunes get somewhere
       S.gustPeak = 68.0 + random() * 54.0
       S.gustSeq = S.gustSeq + 1
     end
@@ -3751,65 +4272,98 @@ local function StepWind(dt)
   return S.windX, S.gustX
 end
 
--- Advances glossy screen-glass droplets (0.3s bloom, 0.5-1.0s crisp hold, then sticky-glass slide 70-170px with wobble).
-local function StepDrips(dt)
+-- Advances the beads: each grows in within 0.15 s, sits, and fades over 2.5 s. In combat one in the central area goes at once.
+function GL.StepBeads(dt, combat)
   local ov = S.overlay
-  local dActive, dTex, dX, dY, dStartY, dVY = D.active, D.tex, D.x, D.y, D.startY, D.vy
-  local dAge, dMaxAge, dBloom, dHold, dSlideDist = D.age, D.maxAge, D.bloomDur, D.holdDur, D.slideDist
-  local dBaseW, dAlpha = D.baseW, D.alpha
-  for d = 1, CFG.MAX_DRIPS do
-    if dActive[d] then
-      local age = dAge[d] + dt
-      local slid = dStartY[d] - dY[d]
-      if age >= dMaxAge[d] or slid >= dSlideDist[d] or dY[d] < -32 then
-        dActive[d] = false
-        SetTexShown(dTex[d], false)
+  for d = 1, GL.MAX_BEADS do
+    if D.active[d] then
+      local age, sit, x, y = D.age[d] + dt, D.sit[d], D.x[d], D.y[d]
+      D.age[d] = age
+      local tex = D.tex[d]
+      if age >= sit + 2.5 or (combat and GL.InCentre(x, y)) then
+        D.active[d] = false
+        SetTexShown(tex, false)
       else
-        dAge[d] = age
-        local bloomT = dBloom[d]
-        local slideStart = bloomT + dHold[d]
-        local tex = dTex[d]
-        local w = dBaseW[d]
-        local h, a, v0
-        if age < bloomT then
-          -- Smooth 0.3s melting-flake-to-droplet bloom on screen glass
-          local f = age / bloomT
-          local ease = f * (2 - f)
-          w = dBaseW[d] * (0.55 + 0.45 * ease)
-          h = dBaseW[d] * (0.85 + 0.57 * ease)
-          v0 = 0.58 - 0.16 * ease
-          a = dAlpha[d] * (0.30 + 0.70 * ease)
-        elseif age < slideStart then
-          -- Crisp refractive bead holds briefly on screen glass (0.5-1.0s)
-          w = dBaseW[d]
-          h = dBaseW[d] * 1.42
-          v0 = 0.42
-          a = dAlpha[d]
-        else
-          -- Slides downward with sticky-glass stick-slip acceleration and subtle horizontal wobble
-          local slideAge = age - slideStart
-          local vy = min(64.0, dVY[d] + 22.0 * dt)
-          dVY[d] = vy
-          local stick = 0.65 + 0.35 * sin(slideAge * 4.2 + d * 1.3)
-          dY[d] = dY[d] - vy * stick * dt
-          dX[d] = dX[d] + sin(slideAge * 2.6 + d * 1.7) * 4.5 * dt
-          slid = dStartY[d] - dY[d]
-          w = dBaseW[d] * 0.94
-          local streakReveal = min(1.0, slid / 42.0)
-          v0 = 0.42 * (1.0 - streakReveal)
-          h = dBaseW[d] * (1.42 + 1.05 * streakReveal)
-          local distRemain = 1.0 - (slid / dSlideDist[d])
-          local timeRemain = (dMaxAge[d] - age) / max(0.2, dMaxAge[d] - slideStart)
-          local rem = min(distRemain, timeRemain)
-          a = rem < 0.32 and (dAlpha[d] * Clamp(rem / 0.32, 0, 1)) or dAlpha[d]
-        end
-        SetTexQuad(tex, 0, 1, v0, 1.0)
-        tex:SetSize(w, h)
-        tex:SetAlpha(a)
-        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", dX[d] - w * 0.5, dY[d] - h * 0.25)
+        local grow = min(1, age / 0.15)
+        local size = D.size[d] * (0.7 + 0.3 * grow) * (64 / 52)
+        tex:SetSize(size, size)
+        tex:SetAlpha(D.alpha[d] * grow * Clamp((sit + 2.5 - age) / 2.5, 0, 1))
+        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", x - size * 0.5, y - size * 0.5)
       end
     end
   end
+end
+
+-- Lets the sliding drop d take up the beads it runs over, growing a little with each.
+function GL.Absorb(d)
+  local x, y, reach = L.x[d], L.y[d], L.size[d] * 0.5
+  for i = 1, GL.MAX_BEADS do
+    if D.active[i] and abs(D.x[i] - x) < reach + D.size[i] * 0.25 and abs(D.y[i] - y) < reach then
+      D.active[i] = false
+      SetTexShown(D.tex[i], false)
+      L.size[d] = min(48, L.size[d] + D.size[i] * 0.08)
+    end
+  end
+end
+
+-- Advances the heavy drops: each sticks, slides in short uneven bursts, leaves a broken trail of beads that is uncovered
+-- from the top as it goes, and fades with its trail after its last burst. It stretches by a tenth at most.
+function GL.StepSliders(dt)
+  local ov = S.overlay
+  for d = 1, GL.MAX_SLIDERS do
+    if L.active[d] then
+      local tex, trail = L.tex[d], L.trail[d]
+      local age = L.age[d] + dt
+      L.age[d] = age
+      if L.ending[d] > 0 or L.startY[d] - L.y[d] >= L.dist[d] or L.y[d] < -30 then
+        L.ending[d] = L.ending[d] + dt
+        L.vy[d] = 0
+      elseif L.hold[d] > 0 then
+        L.hold[d] = L.hold[d] - dt
+      else
+        L.vy[d] = L.vy[d] + (L.goal[d] - L.vy[d]) * min(1, dt * 8)
+        L.y[d] = L.y[d] - L.vy[d] * dt
+        L.x[d] = L.x[d] + L.drift[d] * dt
+        L.push[d] = L.push[d] - dt
+        GL.Absorb(d)
+        if L.push[d] <= 0 then
+          L.hold[d] = 0.15 + random() * random() * 2.2
+          L.push[d] = 0.12 + random() * 0.50
+          L.goal[d] = 35 + random() * 120
+          L.drift[d] = (random() - 0.5) * 9
+          L.vy[d] = 0
+        end
+      end
+      if L.ending[d] >= 2.8 then
+        L.active[d] = false
+        SetTexShown(tex, false)
+        SetTexShown(trail, false)
+      else
+        local alpha = L.alpha[d] * min(1, age / 0.2) * Clamp((2.8 - L.ending[d]) / 2.0, 0, 1)
+        local size = L.size[d] * (128 / 112)
+        local stretch = min(0.07, L.vy[d] / 1800)
+        local w, h = size * (1 - stretch * 0.5), size * (1 + stretch)
+        tex:SetSize(w, h)
+        tex:SetAlpha(alpha)
+        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", L.x[d] - w * 0.5, L.y[d] - h * 0.5)
+        local wide = min(L.size[d], 40)
+        local shown = min(wide * 4, L.startY[d] - L.y[d])
+        if shown > 2 then
+          SetTexQuad(trail, L.col[d] / 4, (L.col[d] + 1) / 4, 0, shown / (wide * 4))
+          trail:SetSize(wide, shown)
+          trail:SetAlpha(alpha * 0.85)
+          trail:SetPoint("TOPLEFT", ov, "BOTTOMLEFT", L.startX[d] - wide * 0.5, L.startY[d])
+          SetTexShown(trail, true)
+        end
+      end
+    end
+  end
+end
+
+-- Advances everything on the screen glass by dt seconds (zero allocations).
+function GL.Step(dt)
+  GL.StepBeads(dt, InCombat())
+  GL.StepSliders(dt)
 end
 
 -- Spawns and advances drops under piled boxes: a 0.4-0.7s swell under the lip, then a 35-110px fall. Snow sheds melt
@@ -3868,12 +4422,7 @@ local function StepUIDrips(dt, inten)
         local f = age / hangT
         local ease = f * (2 - f)
         local w = baseW * (0.50 + 0.50 * ease)
-        local h = baseW * (0.65 + 0.85 * ease)
-        if isCinder then
-          h = w
-        else
-          SetTexQuad(tex, 0, 1, 0.54 - 0.14 * ease, 1.0)
-        end
+        local h = isCinder and w or w * (1 + 0.08 * ease)
         tex:SetSize(w, h)
         tex:SetAlpha(uAlpha[u] * (0.35 + 0.65 * ease))
         tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", uX[u] - w * 0.5, uY[u] - h)
@@ -3888,16 +4437,14 @@ local function StepUIDrips(dt, inten)
           uActive[u] = false
           SetTexShown(tex, false)
         else
-          local w = baseW * 0.88
-          local h = baseW * 1.95
+          local w = baseW * 0.96
+          local h = baseW * 1.06
           local rem = 1.0 - (fallen / uFallDist[u])
           local a = rem < 0.35 and (uAlpha[u] * Clamp(rem / 0.35, 0, 1)) or uAlpha[u]
           if isCinder then
             h = w
             a = a * (0.72 + 0.28 * sin(age * 9.0 + u))
             uX[u] = uX[u] + sin(age * 2.4 + u * 1.9) * 9.0 * dt
-          else
-            SetTexQuad(tex, 0, 1, 0.12, 1.0)
           end
           tex:SetSize(w, h)
           tex:SetAlpha(a)
@@ -3918,7 +4465,6 @@ local function StepFrost(dt, inten, gustX)
   local gustRunning = (S.gustDur > 0)
   local gustStrong = abs(gustX) > 15
   local coldZone = S.isColdZone
-  local pileH = S.activeEffect == "cinders" and CFG.MAX_ASH_H or CFG.MAX_PILE_H
   local gustTriggeredAny = false
 
   for c = 1, CFG.MAX_BOXES do
@@ -3933,7 +4479,7 @@ local function StepFrost(dt, inten, gustX)
 
       local target = 0
       if cap.openBins > 0 then
-        target = 0.62 * Clamp(max(cap.total / cap.openBins / (pileH * 0.25), cap.maxBin / (pileH * 0.6)), 0, 1)
+        target = 0.62 * Clamp(max(cap.total / (cap.limTotal * 0.45), cap.maxBin / (cap.limMax * 0.6)), 0, 1)
         if coldZone then target = max(target, 0.45 + 0.30 * (0.5 + 0.5 * sin(cap.seed * 1.9))) end
       end
       if cap.frost < target then
@@ -3959,23 +4505,25 @@ local function StepFrost(dt, inten, gustX)
   end
 end
 
--- Tests whether ambient particle i, moving from height oldY to (nx, ny), lands on a box. A hit adds to exactly the bin it
--- struck with probability catchProb; a miss slips past that box. Returns true when it landed (zero allocations).
-local function LandOnCap(i, nx, oldY, ny, catchProb, add, pileH)
-  local binsN, pLastBox = CFG.BINS, P.lastBox
+-- Tests whether particle i, moving from height oldY to (nx, ny), lands on a box. A hit adds to exactly the bin it struck with
+-- probability catchProb, up to the limit of that bin; a miss slips past that box, which last[i] remembers. Returns true when
+-- it landed (zero allocations).
+local function LandOnCap(last, i, nx, oldY, ny, catchProb, add)
+  local binsN = CFG.BINS
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
-    if cap.visible and pLastBox[i] ~= c and nx >= cap.left and nx <= cap.right then
+    if cap.visible and last[i] ~= c and nx >= cap.left and nx <= cap.right then
       local u = (nx - cap.left) / (cap.right - cap.left)
       local bin = Clamp(floor(u * binsN) + 1, 1, binsN)
       if not (cap.cover and cap.cover[bin]) then
         local bins = cap.bins
         local baseY = CapBaseY(cap, u * 2 - 1)
         if oldY >= baseY - 4 and ny <= baseY + bins[bin] then
-          pLastBox[i] = c
-          if bins[bin] > pileH * 0.78 then catchProb = catchProb * 0.30 end
+          local limit = cap.lim[bin]
+          last[i] = c
+          if bins[bin] > limit * 0.78 then catchProb = catchProb * 0.30 end
           if random() < catchProb then
-            bins[bin] = min(pileH, bins[bin] + add)
+            bins[bin] = min(limit, bins[bin] + add)
             return true
           end
         end
@@ -3986,8 +4534,9 @@ local function LandOnCap(i, nx, oldY, ny, catchProb, add, pileH)
 end
 
 -- Lets the snow or ash on every visible box slump to its angle of repose, drift downwind in strong gusts and shrink very
--- slowly, then redraws it. Bins covered by another action bar row take nothing (zero allocations).
-local function StepDunes(dt, pileH, gustX)
+-- slowly, then redraws it. A full dune keeps the slope of its own outline (cap.lim), so slumping never levels the hills.
+-- Bins covered by another action bar row take nothing (zero allocations).
+local function StepDunes(dt, gustX)
   local binsN = CFG.BINS
   local melt = CFG.MELT_RATE * dt
   local repose = CFG.REPOSE_SLOPE
@@ -4001,7 +4550,7 @@ local function StepDunes(dt, pileH, gustX)
       if cap.disturbTimer > 0 then
         cap.disturbTimer = max(0, cap.disturbTimer - dt)
       end
-      local bins, cover = cap.bins, cap.cover
+      local bins, cover, lim = cap.bins, cap.cover, cap.lim
       for k = 1, binsN do tmpBins[k] = 0 end
 
       for k = 1, binsN do
@@ -4010,8 +4559,9 @@ local function StepDunes(dt, pileH, gustX)
           for nb = k - 1, k + 1, 2 do
             if nb >= 1 and nb <= binsN and not (cover and cover[nb]) then
               local diff = hk - bins[nb]
-              if diff > repose then
-                local flow = (diff - repose) * slumpFrac
+              local steep = repose + max(0, lim[k] - lim[nb]) * min(1, hk / max(0.1, lim[k]))
+              if diff > steep then
+                local flow = (diff - steep) * slumpFrac
                 tmpBins[k] = tmpBins[k] - flow
                 tmpBins[nb] = tmpBins[nb] + flow
               end
@@ -4027,10 +4577,147 @@ local function StepDunes(dt, pileH, gustX)
 
       for k = 1, binsN do
         local h = bins[k] + tmpBins[k]
-        bins[k] = h > 0 and Clamp(h - melt, 0, pileH) or 0
+        bins[k] = h > 0 and Clamp(h - melt, 0, lim[k]) or 0
       end
       RenderCap(cap)
     end
+  end
+end
+
+-- Shows one particle of blown snow or ash at (x, y): a flat veil of powder, a small grain, or with ash now and then a faint
+-- ember. Does nothing when the pool is used up. source is the cap it came from, alpha that element's alpha.
+function BL.Emit(x, y, dir, strength, source, alpha)
+  local i
+  for n = 1, CFG.MAX_GRAINS do
+    if not BL.active[n] then i = n break end
+  end
+  if not i then return end
+  local isCinder = S.activeEffect == "cinders"
+  local veil = random() < 0.42
+  local ember = isCinder and not veil and random() < 0.14
+  local w = veil and 13 + random() * 15 or 1.8 + random() * 1.8
+  local tex, q = BL.tex[i], FLAKE_QUADS[4]
+  BL.active[i], BL.veil[i] = true, veil
+  BL.x[i], BL.y[i], BL.w[i], BL.h[i] = x, y, w, veil and 4 + random() * 4 or w
+  BL.vx[i] = dir * (42 + random() * 62) * strength
+  BL.vy[i] = (veil and 5 or 12) + random() * 16
+  BL.age[i], BL.life[i] = 0, (veil and 0.9 or 1.3) + random() * 0.9
+  BL.alpha[i] = alpha * (veil and 0.20 + random() * 0.16 or 0.75)
+  BL.phase[i], BL.lastBox[i] = random() * 6.28, source
+  if ember then
+    local col = EMBER_COLORS[random(2, #EMBER_COLORS)]
+    BL.w[i], BL.h[i] = w * 2, w * 2
+    SetTexArt(tex, TEX_EMBER, col[1], col[2], col[3], "ADD")
+    SetTexQuad(tex, 0, 1, 0, 1)
+  else
+    if isCinder then
+      SetTexArt(tex, TEX_FLAKE, 0.42, 0.38, 0.36, "BLEND")
+    else
+      SetTexArt(tex, TEX_FLAKE, 0.94, 0.98, 1.00, "BLEND")
+    end
+    SetTexQuad(tex, q[1], q[2], q[3], q[4])
+  end
+  tex:SetAlpha(0)
+  SetTexShown(tex, true)
+end
+
+-- Chooses at random a visible box with a fair bank for blow b, and the crest it starts from: uphill from a random bin.
+function BL.Begin(b)
+  local found, pick = 0, nil
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.visible and cap.maxBin >= 2.5 and cap.alpha > 0.3 and BL.cap[1] ~= c then
+      found = found + 1
+      if random(1, found) == 1 then pick = c end
+    end
+  end
+  if not pick then return end
+  local bins = capPool[pick].bins
+  local k = random(1, CFG.BINS)
+  while k < CFG.BINS and bins[k + 1] > bins[k] do k = k + 1 end
+  while k > 1 and bins[k - 1] > bins[k] do k = k - 1 end
+  BL.cap[b], BL.bin[b] = pick, k
+  BL.delay[b], BL.left[b], BL.acc[b] = 0.5 + random() * 1.2, 0.6 + random() * 1.3, 0
+  BL.strength[b] = 0.7 + random() * 0.6
+end
+
+-- Takes a little off the crest of blow b, lays most of it down two bins further on and sends a particle into the wind.
+function BL.Lift(b, cap)
+  local bins, lim, cover, dir = cap.bins, cap.lim, cap.cover, S.gustDir
+  local k = Clamp(BL.bin[b] + random(-1, 1), 1, CFG.BINS)
+  if bins[k] < 1 then return end
+  bins[k] = bins[k] - 0.08
+  local to = k + dir * 2
+  if to >= 1 and to <= CFG.BINS and not (cover and cover[to]) then bins[to] = min(lim[to], bins[to] + 0.06) end
+  local u = (k - 0.5 + (random() - 0.5)) / CFG.BINS
+  BL.Emit(cap.left + u * (cap.right - cap.left), CapBaseY(cap, u * 2 - 1) + bins[k] + 1, dir, BL.strength[b], BL.cap[b], cap.alpha)
+end
+
+-- Tests whether blown grain i, moving from height oldY to (nx, ny), settles on a box. Returns true when it did.
+function BL.Settle(i, nx, oldY, ny)
+  -- After half a second it may also land on the bank it came from.
+  if BL.age[i] > 0.5 then BL.lastBox[i] = 0 end
+  return LandOnCap(BL.lastBox, i, nx, oldY, ny, 1, 0.12)
+end
+
+-- Now and then lets a gust lift powder off one or two banks, and moves what is in the air: veils thin out and fade, grains
+-- fall and may settle on the next dune or on an element below (zero allocations).
+function BL.Step(dt)
+  if S.gustSeq ~= BL.gustSeq then
+    BL.gustSeq = S.gustSeq
+    if random() < 0.75 then BL.Begin(1) end
+    if BL.left[1] > 0 and random() < 0.35 then BL.Begin(2) end
+  end
+  for b = 1, 2 do
+    if BL.left[b] > 0 then
+      local cap = capPool[BL.cap[b]]
+      if not cap.visible then
+        BL.left[b] = 0
+      elseif BL.delay[b] > 0 then
+        BL.delay[b] = BL.delay[b] - dt
+      else
+        BL.left[b] = BL.left[b] - dt
+        BL.acc[b] = BL.acc[b] + dt * 17 * BL.strength[b]
+        while BL.acc[b] >= 1 do
+          BL.acc[b] = BL.acc[b] - 1
+          BL.Lift(b, cap)
+        end
+      end
+      if BL.left[b] <= 0 then BL.cap[b] = 0 end
+    end
+  end
+
+  local ov = S.overlay
+  for i = 1, CFG.MAX_GRAINS do
+    if BL.active[i] then
+      local age, life, oldY = BL.age[i] + dt, BL.life[i], BL.y[i]
+      BL.age[i] = age
+      BL.vy[i] = BL.vy[i] - (BL.veil[i] and 11 or 46) * dt
+      local x = BL.x[i] + BL.vx[i] * dt
+      local y = oldY + (BL.vy[i] + 7 * sin(age * 5 + BL.phase[i])) * dt
+      if age >= life or (not BL.veil[i] and BL.Settle(i, x, oldY, y)) then
+        BL.active[i] = false
+        SetTexShown(BL.tex[i], false)
+      else
+        BL.x[i], BL.y[i] = x, y
+        local f = age / life
+        local w, h = BL.w[i], BL.h[i]
+        if BL.veil[i] then w, h = w * (1 + 1.1 * f), h * (1 + 0.5 * f) end
+        local tex = BL.tex[i]
+        tex:SetSize(w, h)
+        tex:SetAlpha(BL.alpha[i] * min(1, age / 0.15) * (1 - f * f))
+        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", x - w * 0.5, y - h * 0.5)
+      end
+    end
+  end
+end
+
+-- Removes all blown snow or ash and ends running blows (zero allocations).
+function BL.Clear()
+  for b = 1, 2 do BL.left[b], BL.cap[b] = 0, 0 end
+  for i = 1, CFG.MAX_GRAINS do
+    BL.active[i] = false
+    if BL.tex[i] then SetTexShown(BL.tex[i], false) end
   end
 end
 
@@ -4045,7 +4732,8 @@ local function StepSnow(dt, inten, windX, gustX)
   local dropsEnabled = Weather.ScreenDrops()
 
   if dropsEnabled then
-    local gustBoost = abs(gustX) > 25 and 1.65 or 1.0
+    GL.UpdateTint(dt)
+    local gustBoost = abs(gustX) > 25 and 1.4 or 1.0
     S.dripCooldown = S.dripCooldown - dt * inten * gustBoost
   end
 
@@ -4067,14 +4755,11 @@ local function StepSnow(dt, inten, windX, gustX)
       local ny = oldY + vyStep * dt
       if nx < 0 then nx = nx + screenW elseif nx > screenW then nx = nx - screenW end
 
-      if dropsEnabled and layer == 3 and S.dripCooldown <= 0 and ny > screenH * 0.22 and ny < screenH * 0.88 then
-        if TrySpawnDrip(nx, ny) then
-          S.dripCooldown = 5.0 + random() * 5.0
-          SpawnSnowflake(i, false)
-          ny = -999
-        else
-          S.dripCooldown = 1.5
-        end
+      if dropsEnabled and layer == 3 and S.dripCooldown <= 0 and ny > screenH * 0.06 and ny < screenH * 0.94
+        and GL.Spawn(nx, ny, GL.MELT) then
+        S.dripCooldown = GL.MELT.gapMin + random() * (GL.MELT.gapMax - GL.MELT.gapMin)
+        SpawnSnowflake(i, false)
+        ny = -999
       end
 
       if ny > -900 then
@@ -4105,7 +4790,7 @@ local function StepSnow(dt, inten, windX, gustX)
           end
         else
           -- True hit-driven buildup: add snow directly to the exact hit bin (no flat global spread).
-          local landed = LandOnCap(i, nx, oldY, ny, SNOW_LAYER_CATCH[layer], layer == 3 and 2.8 or 2.2, CFG.MAX_PILE_H)
+          local landed = LandOnCap(P.lastBox, i, nx, oldY, ny, SNOW_LAYER_CATCH[layer], layer == 3 and 2.8 or 2.2)
 
           if landed or ny < meltY then
             SpawnSnowflake(i, false)
@@ -4127,16 +4812,14 @@ local function StepSnow(dt, inten, windX, gustX)
     end
   end
 
-  -- Guarantee reliable lens drop cadence even when no near bokeh flake happened to cross the mid-band
-  if dropsEnabled and S.dripCooldown <= -1.2 then
-    if TrySpawnDrip(screenW * (0.10 + random() * 0.80), screenH * (0.38 + random() * 0.48)) then
-      S.dripCooldown = 5.0 + random() * 5.0
-    else
-      S.dripCooldown = 1.5
-    end
+  -- Keep drops coming when no near flake crossed a suitable spot
+  if dropsEnabled and S.dripCooldown <= -0.8 then
+    local x, y = GL.PickSpot()
+    GL.Spawn(x, y, GL.MELT)
+    S.dripCooldown = GL.MELT.gapMin + random() * (GL.MELT.gapMax - GL.MELT.gapMin)
   end
 
-  if dropsEnabled then StepDrips(dt) end
+  if dropsEnabled then GL.Step(dt) end
   StepUIDrips(dt, inten)
   StepFrost(dt, inten, gustX)
 
@@ -4167,7 +4850,9 @@ local function StepSnow(dt, inten, windX, gustX)
       end
     end
   end
-  StepDunes(dt, CFG.MAX_PILE_H, gustX)
+  HILL.Step(dt)
+  StepDunes(dt, gustX)
+  BL.Step(dt)
 end
 
 -- Lets ash too fine to draw settle on random exposed bins of every visible box, in proportion to its width (zero
@@ -4181,7 +4866,7 @@ local function SettleAsh(dt, inten)
       if random() < chance then
         local k = random(1, binsN)
         if not (cap.cover and cap.cover[k]) then
-          cap.bins[k] = min(CFG.MAX_ASH_H, cap.bins[k] + 1.6)
+          cap.bins[k] = min(cap.lim[k], cap.bins[k] + 1.6)
         end
       end
     end
@@ -4196,7 +4881,8 @@ local function StepCinders(dt, inten)
   local pX, pY, pVX, pVY = P.x, P.y, P.vx, P.vy
   local pSize, pPhase, pFreq, pAmp = P.size, P.phase, P.freq, P.amp
   local pRot, pRotV, pAlpha = P.rot, P.rotV, P.alpha
-  local gustX = 18.0 * sin(S.simTime * 0.42) + 10.0 * sin(S.simTime * 1.15)
+  local _, gust = StepWind(dt)
+  local gustX = 18.0 * sin(S.simTime * 0.42) + 10.0 * sin(S.simTime * 1.15) + gust * 0.5
 
   for i = 1, S.ambientCount do
     if pActive[i] then
@@ -4208,7 +4894,7 @@ local function StepCinders(dt, inten)
       local ny = oldY + pVY[i] * dt
       local isAsh = pKind[i] == 2
       if ny > screenH + 20 or ny < -40 or nx > screenW + 24 or nx < -24
-        or (isAsh and LandOnCap(i, nx, oldY, ny, 0.66, 2.0, CFG.MAX_ASH_H)) then
+        or (isAsh and LandOnCap(P.lastBox, i, nx, oldY, ny, 0.66, 2.0)) then
         SpawnCinder(i, false)
       else
         pX[i] = nx
@@ -4256,7 +4942,9 @@ local function StepCinders(dt, inten)
   SettleAsh(dt, inten)
   StepUIDrips(dt, inten)
   StepFrost(dt, inten, 0)
-  StepDunes(dt, CFG.MAX_ASH_H, gustX)
+  HILL.Step(dt)
+  StepDunes(dt, gustX)
+  BL.Step(dt)
 end
 
 -- Safely checks whether a mouse button ("LeftButton" or "RightButton") is currently pressed.
@@ -4442,7 +5130,7 @@ local function EnsureBuilt()
   local ov = CreateFrame("Frame", nil, UIParent)
   ov:SetAllPoints(UIParent)
   ov:SetFrameStrata("TOOLTIP")
-  ov:SetFrameLevel(1)
+  ov:SetFrameLevel(3) -- frost frames sit below it, so snow lies on top of the frost
   ov:EnableMouse(false)
   ov:Hide()
   S.overlay = ov
@@ -4467,24 +5155,35 @@ local function EnsureBuilt()
     P.lastBox[i] = 0
   end
 
-  for d = 1, CFG.MAX_DRIPS do
+  for d = 1, GL.MAX_BEADS do
     local tex = ov:CreateTexture(nil, "OVERLAY", nil, 2)
-    tex:SetSize(14, 28)
-    SetTexArt(tex, TEX_DROP, 0.94, 0.98, 1.00, "BLEND")
     tex:ClearAllPoints()
+    SetTexSmooth(tex)
     SetTexShown(tex, false)
-    D.tex[d] = tex
-    D.active[d] = false
-    D.x[d], D.y[d], D.startY[d], D.vy[d] = 0, 0, 0, 0
-    D.age[d], D.maxAge[d], D.bloomDur[d], D.holdDur[d], D.slideDist[d] = 0, 5, 0.3, 0.7, 110
-    D.baseW[d], D.alpha[d] = 14, 0.80
+    D.tex[d], D.active[d] = tex, false
+  end
+  for d = 1, GL.MAX_SLIDERS do
+    local trail = ov:CreateTexture(nil, "OVERLAY", nil, 2)
+    local tex = ov:CreateTexture(nil, "OVERLAY", nil, 3)
+    trail:ClearAllPoints()
+    tex:ClearAllPoints()
+    SetTexSmooth(tex)
+    SetTexShown(trail, false)
+    SetTexShown(tex, false)
+    L.tex[d], L.trail[d], L.active[d] = tex, trail, false
+  end
+  for i = 1, CFG.MAX_GRAINS do
+    local tex = ov:CreateTexture(nil, "OVERLAY")
+    tex:ClearAllPoints()
+    SetTexSmooth(tex)
+    SetTexShown(tex, false)
+    BL.tex[i], BL.active[i] = tex, false
   end
 
   for u = 1, CFG.MAX_UI_DRIPS do
     local tex = ov:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetSize(7, 14)
-    SetTexArt(tex, TEX_DROP, 0.90, 0.97, 1.00, "BLEND")
     tex:ClearAllPoints()
+    SetTexSmooth(tex)
     SetTexShown(tex, false)
     U.tex[u] = tex
     U.active[u] = false
@@ -4494,38 +5193,32 @@ local function EnsureBuilt()
     U.capIdx[u], U.uPos[u] = 0, 0.5
   end
 
+  for i = 1, CFG.MAX_ICONS do
+    FR.frame[i] = FR.NewHost(ov)
+    FR.tex[i], FR.glow[i] = FR.NewPair(FR.frame[i])
+    FR.tex[i]:SetAllPoints()
+    FR.glow[i]:SetAllPoints()
+    SetTexShown(FR.tex[i], true)
+    SetTexShown(FR.frame[i], false)
+    FR.left[i], FR.right[i], FR.bottom[i], FR.top[i], FR.strength[i], FR.col[i] = 0, 0, 0, 0, 1, 0
+  end
+
   for c = 1, CFG.MAX_BOXES do
-    local bins, tex = {}, {}
+    local bins, lim, tex = {}, {}, {}
     for k = 1, CFG.BINS do
-      bins[k] = 0
+      bins[k], lim[k] = 0, 0
     end
     for s = 1, CFG.RENDER_SEGS do
       local t = ov:CreateTexture(nil, "ARTWORK")
       SetTexArt(t, TEX_MOUND, 1, 1, 1, "BLEND")
       t:ClearAllPoints()
+      SetTexSmooth(t)
       SetTexShown(t, false)
       tex[s] = t
     end
-    local frostL = ov:CreateTexture(nil, "ARTWORK", nil, 1)
-    SetTexArt(frostL, TEX_FROST, 0.84, 0.94, 1.00, "BLEND")
-    SetTexQuad(frostL, 0, 1, 0, 1)
-    frostL:ClearAllPoints()
-    SetTexShown(frostL, false)
-    local frostR = ov:CreateTexture(nil, "ARTWORK", nil, 1)
-    SetTexArt(frostR, TEX_FROST, 0.84, 0.94, 1.00, "BLEND")
-    SetTexQuad(frostR, 1, 0, 0, 1)
-    frostR:ClearAllPoints()
-    SetTexShown(frostR, false)
-    local glowL = ov:CreateTexture(nil, "ARTWORK", nil, 2)
-    SetTexArt(glowL, TEX_FROST, 1.00, 0.42, 0.10, "ADD")
-    SetTexQuad(glowL, 0, 1, 0, 1)
-    glowL:ClearAllPoints()
-    SetTexShown(glowL, false)
-    local glowR = ov:CreateTexture(nil, "ARTWORK", nil, 2)
-    SetTexArt(glowR, TEX_FROST, 1.00, 0.42, 0.10, "ADD")
-    SetTexQuad(glowR, 1, 0, 0, 1)
-    glowR:ClearAllPoints()
-    SetTexShown(glowR, false)
+    local host = FR.NewHost(ov)
+    local frostL, glowL = FR.NewPair(host)
+    local frostR, glowR = FR.NewPair(host)
 
     capPool[c] = {
       boxId = nil,
@@ -4554,7 +5247,22 @@ local function EnsureBuilt()
       runL = nil,
       runR = nil,
       openBins = CFG.BINS,
-      seed = c * 1.73,
+      seed = 0,
+      alpha = 1,
+      host = host,
+      owner = nil,
+      icoA = 1,
+      icoN = 0,
+      coverSig = 0,
+      -- What the hills (fit) and the frost (edge) were last laid out for
+      fitId = nil, fitSig = 0, fitSpan = 0,
+      edgeId = nil, edgeL = 0, edgeR = 0, edgeB = 0, edgeT = 0,
+      cornerL = false, cornerR = false, strongL = 1, strongR = 1,
+      art = -1,     -- which picture the bank uses now (see RenderCap)
+      open = {},     -- exposed bins, in order
+      limTotal = 1,
+      limMax = 1,
+      lim = lim,
       bins = bins,
       tex = tex,
     }
@@ -4599,7 +5307,8 @@ local function StopSimulation()
     P.active[i] = false
     SetTexShown(P.tex[i], false)
   end
-  ClearAllDrips()
+  GL.Clear()
+  BL.Clear()
   ClearAllUIDrips()
   ClearAllCaps()
   S.overlay:Hide()
@@ -4626,7 +5335,8 @@ function Weather.Refresh()
 
   if switching then
     ClearAllCaps()
-    ClearAllDrips()
+    GL.Clear()
+    BL.Clear()
     ClearAllUIDrips()
     S.dripCooldown = 2.5
     S.uiDripTimer = 0.8
@@ -4697,7 +5407,7 @@ function Weather.AddBinSnow(boxId, binIdx, amount)
     local cap = capPool[c]
     if cap.boxId == boxId and cap.visible then
       if cap.cover and cap.cover[idx] then return false end
-      cap.bins[idx] = Clamp(cap.bins[idx] + amt, 0, S.activeEffect == "cinders" and CFG.MAX_ASH_H or CFG.MAX_PILE_H)
+      cap.bins[idx] = Clamp(cap.bins[idx] + amt, 0, cap.lim[idx])
       RenderCap(cap)
       return true
     end
@@ -4763,7 +5473,8 @@ function Weather.Stats()
     for i = 1, CFG.AMBIENT_MAX do if P.active[i] then amb = amb + 1 end end
     for i = CFG.BURST_START, CFG.MAX_PARTICLES do if P.active[i] then burst = burst + 1 end end
     for c = 1, CFG.MAX_BOXES do snow = snow + capPool[c].total end
-    for d = 1, CFG.MAX_DRIPS do if D.active[d] then drips = drips + 1 end end
+    for d = 1, GL.MAX_BEADS do if D.active[d] then drips = drips + 1 end end
+    for d = 1, GL.MAX_SLIDERS do if L.active[d] then drips = drips + 1 end end
     for u = 1, CFG.MAX_UI_DRIPS do if U.active[u] then uiDrips = uiDrips + 1 end end
   end
   return S.activeEffect, amb, burst, snow, drips, uiDrips
@@ -4809,6 +5520,57 @@ function Weather.BoxFrost(boxId)
     end
   end
   return 0
+end
+
+-- Returns a copy of the height limits (the hills) of boxId and the alpha its weather is drawn with (offline tests and
+-- diagnostics only).
+function Weather.BoxProfile(boxId)
+  for c = 1, S.built and CFG.MAX_BOXES or 0 do
+    local cap = capPool[c]
+    if cap.boxId == boxId and cap.visible then
+      local out = {}
+      for k = 1, CFG.BINS do out[k] = cap.lim[k] end
+      return out, cap.alpha
+    end
+  end
+  return nil
+end
+
+-- Returns the frost or soot pictures laid out for boxId as a list of { kind, left, right, bottom, top, pattern }, kind being
+-- "icon", "disc" or "corner" (offline tests and diagnostics only).
+function Weather.BoxEdges(boxId)
+  local out = {}
+  for c = 1, S.built and CFG.MAX_BOXES or 0 do
+    local cap = capPool[c]
+    if cap.boxId == boxId and cap.visible then
+      for i = cap.icoA, cap.icoA + cap.icoN - 1 do
+        out[#out + 1] = { "icon", FR.left[i], FR.right[i], FR.bottom[i], FR.top[i], FR.col[i] }
+      end
+      if cap.icoN == 0 then FR.Describe(cap, out) end
+    end
+  end
+  return out
+end
+
+-- Returns the drops on the screen glass as a list of { x, y, size, slides } (offline tests and diagnostics only).
+function Weather.GlassDrops()
+  local out = {}
+  for d = 1, GL.MAX_BEADS do
+    if D.active[d] then out[#out + 1] = { D.x[d], D.y[d], D.size[d], false } end
+  end
+  for d = 1, GL.MAX_SLIDERS do
+    if L.active[d] then out[#out + 1] = { L.x[d], L.y[d], L.size[d], true } end
+  end
+  return out
+end
+
+-- Returns how many particles of blown snow or ash are in the air, and the size of their pool (offline tests only).
+function Weather.Blowing()
+  local n = 0
+  for i = 1, CFG.MAX_GRAINS do
+    if BL.active[i] then n = n + 1 end
+  end
+  return n, CFG.MAX_GRAINS
 end
 
 -- Returns count of active underside UI element melting drips (diagnostics/tests only).
