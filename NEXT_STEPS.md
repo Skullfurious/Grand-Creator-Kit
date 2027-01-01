@@ -9,3 +9,4 @@ Ordered. The item being worked on is under "Next" in `AGENTS.md`; when it is don
 - Make, edit, rename, export, import and delete a theme; see it live on each addon.
 - "Match All Grand Addons" follows a theme picked in any addon, also after a relog.
 - Themes from Compass HUD are copied once. The window fits in every language.
+- Weather, snow and ash, with and without FlareUI: player and target frame (portrait and bar), quest tracker and each action bar row collect; frost or soot stays while the bank is tall. If one is missing, send the `/gdebug weather` output.

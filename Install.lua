@@ -662,7 +662,7 @@ local function BuildPage3(f)
   f.chkFrost = MakeWizardCheck(p, LocKey("UI Frost & Rime"), 24, -210, WIDTH - 48, function(on)
     state.frostEffects = on
   end)
-  W.Tip(f.chkFrost, "UI Frost & Rime", "Builds icy frost along the upper corners of UI frames in cold snowy regions and during wind gusts.")
+  W.Tip(f.chkFrost, "UI Frost & Rime", "Builds icy frost along the upper corners of UI frames and keeps it while snow is piled on them. In ash weather, soot with a faint ember glow forms instead.")
 
   f.chkGameUI = MakeWizardCheck(p, LocKey("Include Game & Other UI"), 24, -240, WIDTH - 48, function(on)
     state.includeGameUI = on
