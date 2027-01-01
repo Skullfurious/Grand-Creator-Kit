@@ -12,8 +12,9 @@ Grand Creator Kit makes themes for **Grand Compass HUD**, **Grand Navigator**, *
 - **General Effects: Scanlines & Corner Ornaments** — Configure horizontal scanlines (enable/disable, opacity, pixel spacing, automatic or custom tint color), **Scroll Scanlines** with a **Scanline Speed** slider (2–60 px/s, default 8 px/s downward), and a **Corner Ornaments** toggle. All effect settings round-trip through exported theme codes while keeping legacy codes compatible.
 - **Compass and radar settings** — Size, layout, markers, icons, and experience colors of the compass bar, every color of the compass bar and radar, plus an independent **Overlay Map Scanlines** toggle on the Radar tab. Per-addon settings follow the general colors until overridden; **Auto** makes them follow again.
 - **Live preview** — Installed addons show changes while you edit and revert to their own themes when you close the window without applying. The built-in preview panel renders the compass bar, XP tooltip, alert card, and radar map (including scanlines, scrolling, corner ornaments, and overlay map scanlines), also for addons you do not have installed.
-- **Ambient Weather** — Optional **Weather** tab (`Off`, `Auto by zone`, `Snow`, `Ashes & Cinders`) with an intensity slider, **Pause in Combat**, and **Include Game & Other UI**.
+- **Ambient Weather** — Optional **Weather** tab (`Off`, `Auto by zone`, `Snow`, `Rain`, `Ashes & Cinders`) with an intensity slider, **Pause in Combat**, and **Include Game & Other UI**.
   - **Snow:** three-layer crystalline snowflakes with wind gusts, water beads on the screen glass, hilly snowbanks that wander with the wind on visible Grand and game UI frames (`GrandRadar` always exempt), and shake-off snow puffs triggered by chat typing, bell clicks in Grand Notifier, or typing in Grand Spotlight.
+  - **Rain:** in Auto mode, when it rains in the game and you are outdoors: streaks behind the interface, splashes and drips on UI elements, drops on the screen glass, and melting snowbanks. Snow in the game makes the snowfall heavier and also shows outside cold zones.
   - **Ashes & Cinders:** rising embers and falling ash in volcanic zones. Ash piles up on the same UI elements as snow, with soot and a faint ember glow on the edges, and breaks up when shaken.
   - Run `/gdebug weather` to inspect active weather boxes.
 - **Match All Grand Addons, Shared Hub & Spotlight Integration** — Shares **Match All Grand Addons** and the movable **Grand Minimap Button** hub across all six Grand addons, and registers live boolean toggles (including `Scroll Scanlines` and weather controls) in `GrandThemeLink.settings` for **Grand Spotlight** `[Setting]` search.
@@ -78,7 +79,7 @@ All six standalone addons for WoW Forever share the 24 built-in themes, **Match 
 | `ThemeKit.lua` | Shared with every Grand addon: built-in themes, scanline scroll driver, shared settings/weather registries, matching, minimap hub |
 | `Core.lua` | Saved themes, running addons, value validation, theme codes |
 | `Draft.lua` | The theme being edited and live preview |
-| `Weather.lua` | Optional zone-aware ambient snow, ashes & cinders, snowbanks, screen droplets, and shake-off effects |
+| `Weather.lua` | Optional zone-aware ambient snow, rain, ashes & cinders, snowbanks, screen droplets, and shake-off effects |
 | `Widgets.lua` | UI controls |
 | `Preview.lua` | Built-in preview panel (compass bar, XP tooltip, alert card, radar map) |
 | `Window.lua` | Main window, slash commands (`/gcre`, `/grandcreator`, `/gck`, `/gcreate`), and options page |

@@ -12,6 +12,9 @@ local _, ns = ...
 --   a square per action icon. Hills and frost are seeded from the element's id, and all of it fades with the element.
 -- - Ashes & Cinders mode: ADD-blended flickering embers, falling ash flecks, ash dunes with glimmering embers on the same
 --   boxes, hills and shapes as snow, soot edges with a faint ember glow, and glowing flecks that drop from heavy ash banks.
+-- - Rain mode: what the game reports (WX, C_Weather) or the forced mode drives streaks behind the interface, splashes on the
+--   same edges that collect snow, drips from undersides, water on the glass and, in heavy rain, condensation (R). It melts
+--   the banks that are there. Snow the game reports makes the snowfall heavier and brings it to other zones.
 -- - Safe read-only auto-discovery of verified visible game and third-party UI frames, prioritizing WoW Forever
 --   16001 HUD Edit Mode bounding boxes (EditModeManagerFrame.registeredSystemFrames, paused while Edit Mode is
 --   open) with outer chat-above-tabs alignment, occupied action bars, native Damage Meter, existing unit/group/cast
@@ -36,7 +39,7 @@ local TEX_PUFF = MEDIA .. "weather_puff.tga" -- a small ball of snow, for curved
 local TEX_FROST = MEDIA .. "weather_frost.tga"
 local TEX_SOOT = MEDIA .. "weather_soot.tga"
 
-local VALID_MODES = { off = true, auto = true, snow = true, cinders = true }
+local VALID_MODES = { off = true, auto = true, snow = true, rain = true, cinders = true }
 local DEFAULT_DB = {
   mode = "auto",
   intensity = 1.0,
@@ -45,6 +48,7 @@ local DEFAULT_DB = {
   snowInTowns = false,
   screenDrops = true,
   frostEffects = true,
+  rain = true,
 }
 
 ns.WEATHER_RANGES = {
@@ -522,9 +526,14 @@ end
 local S = {
   overlay = nil,
   built = false,
-  activeEffect = "none", -- "snow" | "cinders" | "none"
+  activeEffect = "none", -- "snow" | "rain" | "clearing" (rain or reported snow fading out) | "cinders" | "none"
   isColdZone = false,
   ambientCount = 0,
+  flakeBase = 0,      -- snowflakes for the intensity setting alone
+  flakeGoal = 0,      -- snowflakes wanted now, more while the game reports snow
+  flakeDue = 0,
+  gameSnow = false,   -- it snows only because the game says so
+  snowAmount = 0,     -- strength (0..1) of the snow the game reports
   burstNext = CFG.BURST_START,
   screenW = 1600,
   screenH = 900,
@@ -590,22 +599,35 @@ local P = {
 }
 
 -- Water on the screen glass. Beads land, sit and fade (the arrays in D); a few heavy drops stick and slide (L). How often
--- they come and how long they stay is in a settings table, GL.MELT for snow.
+-- they come and how long they stay is in a settings table: GL.MELT for snow, GL.RAIN for rain.
 local GL = {
-  MAX_BEADS = 16,
-  MAX_SLIDERS = 2,
+  MAX_BEADS = 48,
+  MAX_SLIDERS = 5,
   BEADS = MEDIA .. "rain_beads.tga",
   BEADS_SMALL = MEDIA .. "rain_beads_small.tga",
   SLIDERS = MEDIA .. "rain_sliders.tga",
   TRAILS = MEDIA .. "rain_trails.tga",
+  builtBeads = 0, builtSliders = 0, -- textures made so far; rain needs more than snow
   CELLS = {},            -- usable cells (0-based) of the 8x4 bead sheets
+  SLIDER_CELLS = { 0, 1, 2, 3, 4, 7 }, -- the other two (0-based, of 4x2) narrow towards the top like a pear
   SMALL_MAX = 20,        -- beads up to this size use the small sheet
   CENTRE_X = 0.28, CENTRE_Y = 0.30, -- half width and height of the central area, as fractions of the screen
   MELT = {
+    beads = 16, sliders = 2,      -- at most this many at once
+    band = 0.19, crowd = 1,       -- width of the side bands (share of the screen), and how much drops crowd to its edge
+    sideChance = 0.72,            -- share of drops in the side bands; the others lie along the top and bottom
     gapMin = 1.6, gapMax = 3.6,   -- seconds between new drops at intensity 1
     slideChance = 0.16,           -- share of drops in the side bands that are heavy
     centreChance = 0.06,          -- chance that a drop may land in the central area out of combat
     sitMin = 5.0, sitMax = 11.0,  -- seconds a bead stays before it fades
+    grow = 18,                    -- largest bead is 8 px plus this
+  },
+  RAIN = {
+    beads = 16, sliders = 1,      -- set from the strength of the rain by R.StepGlass
+    band = 0.34, crowd = 1.7, sideChance = 0.66,
+    slideChance = 0.14, centreChance = 0.05,
+    sitMin = 5.0, sitMax = 13.0,
+    grow = 20,
   },
   r = 1, g = 1, b = 1, tintTimer = 0,
 }
@@ -613,7 +635,7 @@ for i = 0, 31 do
   -- Cells 9, 13 and 30 (counted from 1) have a pointed side.
   if i ~= 8 and i ~= 12 and i ~= 29 then GL.CELLS[#GL.CELLS + 1] = i end
 end
-local D = { tex = {}, active = {}, x = {}, y = {}, size = {}, age = {}, sit = {}, alpha = {} }
+local D = { tex = {}, active = {}, still = {}, x = {}, y = {}, size = {}, age = {}, sit = {}, alpha = {} }
 local L = {
   tex = {}, trail = {}, active = {}, x = {}, y = {}, startX = {}, startY = {}, size = {}, age = {}, hold = {}, push = {},
   goal = {}, vy = {}, drift = {}, dist = {}, ending = {}, alpha = {}, col = {},
@@ -627,6 +649,11 @@ local FR = {
   iconOf = setmetatable({}, { __mode = "k" }), -- icon region of a button, once found
   scanBest = nil, scanArea = 0, scanButton = nil, scanL = 0, scanR = 0, scanB = 0, scanT = 0,
 }
+-- Embers that glow here and there on an ash bank.
+local EB = {
+  MAX = 4,               -- most on one bank
+  MIN_ASH = 3.0,         -- bank height (px) under an ember
+}
 -- Snow or ash blown off a crest: at most two blows at once (cap .. strength) and the particles in the air.
 local BL = {
   gustSeq = 0, cap = { 0, 0 }, bin = { 1, 1 }, delay = { 0, 0 }, left = { 0, 0 }, acc = { 0, 0 }, strength = { 1, 1 },
@@ -634,11 +661,45 @@ local BL = {
   phase = {}, lastBox = {},
 }
 
+-- What the game reports about the weather. TYPES holds the weather numbers; only rain and snow matter here, and the client's
+-- own enum replaces them where it has one.
+local WX = {
+  TYPES = { clear = 0, rain = 1, snow = 2, sandstorm = 3, other = 4 },
+  GUESS = 0.5,           -- strength assumed when the client gives none that can be read, and for the forced mode
+  kind = nil,            -- "rain", "snow" or nil
+  amount = 0,            -- strength, 0..1
+  outdoors = true,
+  hasAPI = false, hasEvent = false, waiting = false,
+  rawType = nil, rawAmount = nil, -- as received, possibly secret; only for WX.Describe
+}
+-- Rain: streaks (the arrays below) fall behind the interface on a frame of their own, splashes (SP) play on top edges. Built
+-- at the first rain.
+local R = {
+  STREAKS = MEDIA .. "rain_streaks.tga",
+  FOG = MEDIA .. "rain_fog.tga",
+  MAX_STREAKS = 150,
+  built = false, back = nil, fog = nil,
+  level = 0, goal = 0,   -- strength now (0..1) and the one it moves to
+  live = 0,              -- streaks in the air
+  fogAlpha = 0,
+  flakes = 0,            -- snowflakes left over from snow: 1 when the rain starts, 0 when they are gone
+  thaw = false,          -- a bank or frost is still there
+  dropDue = 0, splashDue = 0, dripDue = 0,
+  tex = {}, active = {}, x = {}, y = {}, vx = {}, vy = {}, h = {},
+}
+local SP = {
+  ART = MEDIA .. "rain_splash.tga",
+  MAX = 24, FRAMES = 8, FPS = 20,
+  FOOT = 10 / 64,        -- share of the picture below the edge it plays on
+  tex = {}, active = {}, age = {}, frame = {},
+}
+
 -- Dedicated underside UI element melting drip pool (16 pre-allocated textures, zero OnUpdate allocations).
 local U = {
   tex = {}, active = {}, x = {}, y = {}, startY = {}, vy = {},
   age = {}, hangDur = {}, fallDist = {}, baseW = {}, alpha = {},
   capIdx = {}, uPos = {},
+  under = {},            -- hangs from the lower edge (rain) instead of the lip of a bank
 }
 
 -- Pre-allocated bounding-box cap pool, slumping delta scratch buffer, and breakup bin index scratch buffer.
@@ -813,10 +874,11 @@ function Weather.EnsureDB()
   if type(w.snowInTowns) ~= "boolean" then w.snowInTowns = DEFAULT_DB.snowInTowns end
   if type(w.screenDrops) ~= "boolean" then w.screenDrops = DEFAULT_DB.screenDrops end
   if type(w.frostEffects) ~= "boolean" then w.frostEffects = DEFAULT_DB.frostEffects end
+  if type(w.rain) ~= "boolean" then w.rain = DEFAULT_DB.rain end
   return w
 end
 
--- Returns the configured weather mode ("off", "auto", "snow", or "cinders").
+-- Returns the configured weather mode ("off", "auto", "snow", "rain", or "cinders").
 function Weather.Mode()
   return Weather.EnsureDB().mode
 end
@@ -876,23 +938,44 @@ function Weather.SetSnowInTowns(on)
   Weather.Refresh()
 end
 
--- Returns true when optional glossy screen-glass melt and drip droplets are enabled in snow mode.
+-- Returns true when Auto mode follows the rain the game reports.
+function Weather.Rain()
+  return Weather.EnsureDB().rain == true
+end
+
+-- Lets Auto mode follow the game's rain, or stops it at once. The forced rain mode is not affected.
+function Weather.SetRain(on)
+  local db = Weather.EnsureDB()
+  db.rain = on and true or false
+  if not db.rain and db.mode == "auto" and S.activeEffect == "rain" then S.activeEffect = "none" end
+  Weather.Refresh()
+end
+
+-- Returns true when water on the screen glass is enabled: melting flakes in snow, drops and condensation in rain.
 function Weather.ScreenDrops()
   return Weather.EnsureDB().screenDrops == true
 end
 
 -- Removes all beads, sliding drops and trails from the screen glass (zero allocations).
 function GL.Clear()
-  for d = 1, GL.MAX_BEADS do
+  for d = 1, GL.builtBeads do
     D.active[d] = false
-    if D.tex[d] then SetTexShown(D.tex[d], false) end
+    SetTexShown(D.tex[d], false)
   end
-  for d = 1, GL.MAX_SLIDERS do
+  for d = 1, GL.builtSliders do
     L.active[d] = false
-    if L.tex[d] then
-      SetTexShown(L.tex[d], false)
-      SetTexShown(L.trail[d], false)
-    end
+    SetTexShown(L.tex[d], false)
+    SetTexShown(L.trail[d], false)
+  end
+end
+
+-- Lets every drop on the glass fade soon, each in its own time, when the rain is over.
+function GL.LetGo()
+  for d = 1, GL.builtBeads do
+    if D.active[d] then D.sit[d] = min(D.sit[d], D.age[d] + random() * 4) end
+  end
+  for d = 1, GL.builtSliders do
+    if L.active[d] then L.dist[d] = min(L.dist[d], L.startY[d] - L.y[d] + random() * 40) end
   end
 end
 
@@ -928,7 +1011,7 @@ local function ClearAllFrost()
   end
 end
 
--- Enables or disables water drops on the screen glass in snow mode.
+-- Enables or disables water on the screen glass.
 function Weather.SetScreenDrops(on)
   Weather.EnsureDB().screenDrops = on and true or false
   if not Weather.EnsureDB().screenDrops then
@@ -972,7 +1055,8 @@ local function IsColdSnowZone()
 end
 
 -- Detects the automatic ambient weather effect for the player's current zone ("snow", "cinders", or "none").
--- Never applies a blanket seasonal calendar override; town snow only activates when snowInTowns is enabled.
+-- Never applies a blanket seasonal calendar override; town snow only activates when snowInTowns is enabled. With "none" a
+-- second result tells whether the player is in a town without snow.
 function Weather.DetectZone()
   local mapID
   if type(C_Map) == "table" and type(C_Map.GetBestMapForUnit) == "function" then
@@ -1001,36 +1085,119 @@ function Weather.DetectZone()
       if eff then return eff end
     end
   end
-  if Weather.SnowInTowns() then
-    if SafeIsResting() then return "snow" end
-    if mapID and TOWN_MAP_IDS[mapID] then return "snow" end
-    if subLo and TOWN_NAMES[subLo] then return "snow" end
-    if zoneLo and TOWN_NAMES[zoneLo] then return "snow" end
-  end
-  return "none"
+  local inTown = SafeIsResting() or (mapID and TOWN_MAP_IDS[mapID]) or (subLo and TOWN_NAMES[subLo])
+    or (zoneLo and TOWN_NAMES[zoneLo]) or false
+  if inTown and Weather.SnowInTowns() then return "snow" end
+  return "none", inTown
 end
 
--- Resolves the currently active effect considering mode, zone detection, and combat pause.
-local function ResolveEffect()
+-- Returns true for a value the client keeps secret, which must not be compared, indexed or calculated with.
+function WX.Secret(v)
+  if type(issecretvalue) ~= "function" then return false end
+  local ok, secret = pcall(issecretvalue, v)
+  return (ok and secret) and true or false
+end
+
+-- Takes the numbers for rain and snow from the client's enum when it has both and they differ.
+function WX.LoadTypes()
+  local e = type(Enum) == "table" and Enum.WeatherType
+  if type(e) ~= "table" then return end
+  local rain, snow = SafeNum(e.Rain), SafeNum(e.Snow)
+  if rain and snow and rain ~= snow then WX.TYPES.rain, WX.TYPES.snow = rain, snow end
+end
+
+-- Returns the two fields of a weather report. Called protected, because the report may not be readable.
+function WX.Fields(report)
+  return report.type, report.intensity
+end
+
+-- Reads the weather the game reports into WX. Without the client call, a report or a known type there is no game weather. A
+-- strength that cannot be read counts as WX.GUESS, others are limited to 0..1.
+function WX.Read()
+  WX.kind, WX.amount, WX.rawType, WX.rawAmount = nil, 0, nil, nil
+  WX.hasAPI = type(C_Weather) == "table" and type(C_Weather.GetCurrentWeather) == "function"
+  if not WX.hasAPI then return end
+  local ok, report = pcall(C_Weather.GetCurrentWeather)
+  if not ok or WX.Secret(report) or type(report) ~= "table" then return end
+  local okF, kind, amount = pcall(WX.Fields, report)
+  if not okF then return end
+  WX.rawType, WX.rawAmount = kind, amount
+  kind = SafeNum(kind)
+  if kind == WX.TYPES.rain then WX.kind = "rain" elseif kind == WX.TYPES.snow then WX.kind = "snow" end
+  if WX.kind then WX.amount = Clamp(SafeNum(amount) or WX.GUESS, 0, 1) end
+end
+
+-- Reads whether the player is outdoors; true when the client does not say. Returns true when that changed.
+function WX.ReadPlace()
+  local out = true
+  if type(IsIndoors) == "function" then
+    local ok, inside = pcall(IsIndoors)
+    if ok and not WX.Secret(inside) then out = not SafeTrue(inside) end
+  elseif type(IsOutdoors) == "function" then
+    local ok, outside = pcall(IsOutdoors)
+    if ok and not WX.Secret(outside) then out = SafeTrue(outside) end
+  end
+  local changed = out ~= WX.outdoors
+  WX.outdoors = out
+  return changed
+end
+
+-- While the game reports rain or snow in Auto mode, looks every two seconds whether the player went in or out, because not
+-- every doorway sends an event.
+function WX.Watch()
+  if WX.waiting or not WX.kind or Weather.Mode() ~= "auto" then return end
+  if type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then return end
+  WX.waiting = pcall(C_Timer.After, 2, WX.Check)
+end
+
+-- Ends one wait of WX.Watch: updates the weather when the player went in or out, and waits again.
+function WX.Check()
+  WX.waiting = false
+  if WX.ReadPlace() then Weather.Refresh() else WX.Watch() end
+end
+
+-- Returns the strength of the rain (0.12..1): the game's, or WX.GUESS when forced, times the intensity setting.
+function WX.RainStrength()
+  local db = Weather.EnsureDB()
+  return Clamp((db.mode == "rain" and WX.GUESS or WX.amount) * db.intensity, 0.12, 1)
+end
+
+-- Returns a raw value from the client as text for /gdebug.
+function WX.Describe(v)
+  if WX.Secret(v) then return "secret" end
+  return tostring(v)
+end
+
+-- Returns the effect for the chosen mode, combat aside, and true when it snows only because the game says so. In Auto mode
+-- volcanic zones keep their ashes. Elsewhere reported rain wins over the snow of a zone or town, and indoors it means no
+-- weather at all. Reported snow also falls in other zones, but in towns only with Snow in Towns.
+function WX.Wanted()
   local db = Weather.EnsureDB()
   if db.mode == "off" then return "none" end
-  if db.pauseCombat and InCombat() then return "none" end
-  if db.mode == "snow" then return "snow" end
-  if db.mode == "cinders" then return "cinders" end
-  return Weather.DetectZone()
+  if db.mode ~= "auto" then return db.mode end
+  local zone, inTown = Weather.DetectZone()
+  if zone == "cinders" then return zone end
+  if db.rain and WX.kind == "rain" then return WX.outdoors and "rain" or "none" end
+  if zone == "none" and WX.kind == "snow" and WX.outdoors and not inTown then return "snow", true end
+  return zone
 end
 
--- Returns the currently running effect ("snow", "cinders", or "none").
+-- Resolves the currently active effect considering mode, weather, zone detection, and combat pause. The second result is that
+-- of WX.Wanted.
+local function ResolveEffect()
+  if Weather.EnsureDB().pauseCombat and InCombat() then return "none" end
+  return WX.Wanted()
+end
+
+-- Returns the currently running effect ("snow", "rain", "clearing" while rain or reported snow fades out, "cinders", or
+-- "none").
 function Weather.ActiveEffect()
   return S.activeEffect
 end
 
 -- Returns true when weather would run but is currently paused because of combat.
 function Weather.IsCombatPaused()
-  local db = Weather.EnsureDB()
-  if db.mode == "off" or not db.pauseCombat or not InCombat() then return false end
-  if db.mode == "snow" or db.mode == "cinders" then return true end
-  return Weather.DetectZone() ~= "none"
+  return Weather.PauseCombat() and InCombat() and WX.Wanted() ~= "none"
 end
 
 -- Refreshes cached overlay dimensions and effective scale safely without allocating.
@@ -1165,6 +1332,13 @@ local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
   return bl, br, bt, bb, ratio
 end
 
+-- Hides the embers of a cap.
+function EB.Hide(cap)
+  if not cap.emberOn then return end
+  cap.emberOn = false
+  for e = 1, EB.MAX do SetTexShown(cap.ember[e], false) end
+end
+
 -- Resets a single snow/ash cap slot and hides all of its mound and frost textures (zero allocations).
 local function ClearCap(cap)
   local bins, tex = cap.bins, cap.tex
@@ -1174,6 +1348,8 @@ local function ClearCap(cap)
   for s = 1, CFG.RENDER_SEGS do
     SetTexShown(tex[s], false)
   end
+  EB.Hide(cap)
+  cap.segN = 0
   HideFrostTextures(cap)
   cap.boxId = nil
   cap.fitId = nil
@@ -1615,11 +1791,12 @@ function GL.InCentre(x, y)
   return abs(x / S.screenW - 0.5) < GL.CENTRE_X and abs(y / S.screenH - 0.5) < GL.CENTRE_Y
 end
 
--- Picks a place for a drop near the edges of the screen: mostly the left and right bands, sometimes the top or bottom.
-function GL.PickSpot()
+-- Picks a place for a drop near the edges of the screen by the settings in cfg: mostly the left and right bands, sometimes
+-- the top or bottom.
+function GL.PickSpot(cfg)
   local w, h = S.screenW, S.screenH
-  if random() < 0.72 then
-    local x = random() * 0.19 * w
+  if random() < cfg.sideChance then
+    local x = random() ^ cfg.crowd * cfg.band * w
     return random() < 0.5 and x or w - x, (0.10 + random() * 0.84) * h
   end
   return random() * w, random() < 0.6 and (0.83 + random() * 0.13) * h or (0.04 + random() * 0.13) * h
@@ -1648,11 +1825,34 @@ function GL.SetBeadArt(tex, size)
   SetTexQuad(tex, col / 8, (col + 1) / 8, row / 4, (row + 1) / 4)
 end
 
--- Puts one resting bead of the given size on the glass for sit seconds. Returns false when the pool is full.
-function GL.SpawnBead(x, y, size, sit)
-  for d = 1, GL.MAX_BEADS do
+-- Creates the textures of the beads from..to and of the sliding drops first..last.
+function GL.Build(from, to, first, last)
+  local ov = S.overlay
+  GL.builtBeads, GL.builtSliders = to, last
+  for d = from, to do
+    local tex = ov:CreateTexture(nil, "OVERLAY", nil, 2)
+    tex:ClearAllPoints()
+    SetTexSmooth(tex)
+    SetTexShown(tex, false)
+    D.tex[d], D.active[d] = tex, false
+  end
+  for d = first, last do
+    local trail = ov:CreateTexture(nil, "OVERLAY", nil, 2)
+    local tex = ov:CreateTexture(nil, "OVERLAY", nil, 3)
+    trail:ClearAllPoints()
+    tex:ClearAllPoints()
+    SetTexSmooth(tex)
+    SetTexShown(trail, false)
+    SetTexShown(tex, false)
+    L.tex[d], L.trail[d], L.active[d] = tex, trail, false
+  end
+end
+
+-- Puts one resting bead of the given size on the glass for sit seconds. Returns false when limit beads are there.
+function GL.SpawnBead(x, y, size, sit, limit)
+  for d = 1, limit do
     if not D.active[d] then
-      D.active[d] = true
+      D.active[d], D.still[d] = true, false
       D.x[d], D.y[d], D.size[d] = x, y, size
       D.age[d], D.sit[d], D.alpha[d] = 0, sit, 0.90 + random() * 0.10
       GL.SetBeadArt(D.tex[d], size)
@@ -1664,9 +1864,13 @@ function GL.SpawnBead(x, y, size, sit)
   return false
 end
 
--- Puts one heavy drop on the glass that will slide down in bursts. Returns false when the pool is full.
-function GL.SpawnSlider(x, y, size)
-  for d = 1, GL.MAX_SLIDERS do
+-- Puts one heavy drop on the glass that will slide down in bursts. Returns false when limit of them are there
+-- or another one is close beside it.
+function GL.SpawnSlider(x, y, size, limit)
+  for d = 1, limit do
+    if L.active[d] and abs(L.x[d] - x) < 70 then return false end
+  end
+  for d = 1, limit do
     if not L.active[d] then
       L.active[d] = true
       L.x[d], L.y[d], L.startX[d], L.startY[d] = x, y, x, y
@@ -1675,7 +1879,7 @@ function GL.SpawnSlider(x, y, size)
       L.vy[d], L.drift[d], L.ending[d] = 0, 0, 0
       L.dist[d] = min(size * 4, 90 + random() * 110) -- a trail picture is four times as high as it is wide
       L.col[d] = random(0, 3)
-      local cell = random(0, 7)
+      local cell = GL.SLIDER_CELLS[random(1, #GL.SLIDER_CELLS)]
       local col, row = cell % 4, floor(cell / 4)
       SetTexArt(L.tex[d], GL.SLIDERS, GL.r, GL.g, GL.b, "BLEND")
       SetTexQuad(L.tex[d], col / 4, (col + 1) / 4, row / 2, (row + 1) / 2)
@@ -1693,17 +1897,18 @@ end
 function GL.Spawn(x, y, cfg)
   if GL.InCentre(x, y) and (InCombat() or random() >= cfg.centreChance) then return false end
   if abs(x / S.screenW - 0.5) > GL.CENTRE_X + 0.03 and y > S.screenH * 0.3 and random() < cfg.slideChance
-    and GL.SpawnSlider(x, y, 29 + random() * 15) then
+    and GL.SpawnSlider(x, y, 29 + random() * 15, cfg.sliders) then
     return true
   end
   local r = random()
-  return GL.SpawnBead(x, y, 8 + 18 * r * r, cfg.sitMin + random() * (cfg.sitMax - cfg.sitMin))
+  return GL.SpawnBead(x, y, 8 + cfg.grow * r * r, cfg.sitMin + random() * (cfg.sitMax - cfg.sitMin), cfg.beads)
 end
 
--- Spawns one droplet of melt water (snow) or one glowing fleck (ash) under a piled bin of capIdx (zero allocs).
-local function TrySpawnUIDrip(capIdx)
+-- Spawns one droplet of melt water (snow) or one glowing fleck (ash) under a piled bin of capIdx, or with under set a drop
+-- of rain on its lower edge (zero allocs).
+local function TrySpawnUIDrip(capIdx, under)
   local cap = capPool[capIdx]
-  if not (cap and cap.visible and cap.maxBin >= CFG.UI_DRIP_MIN_SNOW) then return false end
+  if not (cap and cap.visible and (under or cap.maxBin >= CFG.UI_DRIP_MIN_SNOW)) then return false end
   local slot
   for u = 1, CFG.MAX_UI_DRIPS do
     if not U.active[u] then slot = u; break end
@@ -1712,24 +1917,29 @@ local function TrySpawnUIDrip(capIdx)
 
   local bins = cap.bins
   local binsN = CFG.BINS
-  local startK = random(1, binsN)
-  local pickK
-  for step = 0, binsN - 1 do
-    local k = ((startK + step - 1) % binsN) + 1
-    if bins[k] >= CFG.UI_DRIP_MIN_SNOW then pickK = k; break end
+  local pickK = random(1, binsN)
+  if not under then
+    local startK = pickK
+    pickK = nil
+    for step = 0, binsN - 1 do
+      local k = ((startK + step - 1) % binsN) + 1
+      if bins[k] >= CFG.UI_DRIP_MIN_SNOW then pickK = k; break end
+    end
+    if not pickK then return false end
   end
-  if not pickK then return false end
 
   local span = cap.right - cap.left
   if span <= 0 then return false end
   local uPos = Clamp((pickK - 0.5 + (random() - 0.5) * 0.55) / binsN, 0.04, 0.96)
+  if under and cap.shape == "dome" then uPos = 0.38 + 0.24 * uPos end -- the lowest part of something round
   local x = cap.left + uPos * span
-  local baseY = CapBaseY(cap, uPos * 2 - 1) - 1.5
+  local baseY = under and cap.bottom or CapBaseY(cap, uPos * 2 - 1) - 1.5
   local w = 6.0 + random() * 2.4
   local a = (0.84 + random() * 0.14) * cap.alpha
 
   U.active[slot] = true
   U.capIdx[slot] = capIdx
+  U.under[slot] = under
   U.uPos[slot] = uPos
   U.x[slot] = x
   U.y[slot] = baseY
@@ -1776,9 +1986,39 @@ local function SampleCapHeight(bins, binsN, u)
     + b3 * t3) * 0.1666666667
 end
 
+-- Lets a few embers glow on an ash bank, more on a wide one. Each swells and dies slowly in its own time and comes back at
+-- another spot, so they never line up (zero allocations).
+function EB.Draw(cap)
+  local span = cap.right - cap.left
+  local n = Clamp(floor(span / 75 + 0.5), 1, EB.MAX)
+  cap.emberOn = true
+  for e = 1, EB.MAX do
+    local tex, seed = cap.ember[e], cap.seed + e * 131
+    local alpha = 0
+    if e <= n then
+      local period = 5 + 5 * HILL.Rnd(seed, 1)
+      local at = S.simTime / period + HILL.Rnd(seed, 2)
+      local round = floor(at)
+      local u = 0.05 + 0.90 * HILL.Rnd(seed, 3 + round % 97)
+      local k = floor(u * CFG.BINS) + 1
+      local h = cap.cover and cap.cover[k] and 0 or cap.bins[k]
+      if h >= EB.MIN_ASH then
+        local glow = sin(3.14159265 * (at - round))
+        alpha = glow * glow * (0.45 + 0.40 * HILL.Rnd(seed, 101 + round % 89)) * cap.alpha
+        local size = 5 + 5 * HILL.Rnd(seed, 201 + round % 83)
+        tex:SetSize(size * 1.3, size)
+        tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", cap.left + u * span - size * 0.65,
+          CapBaseY(cap, u * 2 - 1) + h * (0.30 + 0.45 * HILL.Rnd(seed, 301 + round % 79)) - size * 0.5)
+      end
+    end
+    if alpha > 0.02 then tex:SetAlpha(alpha) end
+    SetTexShown(tex, alpha > 0.02)
+  end
+end
+
 -- Draws the snow or ash bank of a cap. Level edges use wide overlapping mounds along a smooth curve through the bins.
 -- Domes and the exposed ends of covered action bar rows use small balls side by side, which follow an arc or lean against
--- the row above without steps. Ash hills glimmer from grey to ember orange (zero allocations).
+-- the row above without steps. Ash carries a few embers (zero allocations).
 local function RenderCap(cap)
   local span = cap.right - cap.left
   if span <= 0 then return end
@@ -1795,7 +2035,9 @@ local function RenderCap(cap)
   cap.maxBin = maxBin
 
   if total <= 0 then
-    for s = 1, maxSegs do SetTexShown(tex[s], false) end
+    for s = 1, cap.segN do SetTexShown(tex[s], false) end
+    cap.segN = 0
+    EB.Hide(cap)
     return
   end
 
@@ -1866,11 +2108,6 @@ local function RenderCap(cap)
       end
       t:SetSize(w, drawH)
       t:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", x, y)
-      if isCinder then
-        local g = max(0, sin(S.simTime * 1.1 + (puffs and s * 0.45 or s * 2.3) + cap.seed))
-        g = g * g * 0.45
-        t:SetVertexColor(0.40 + g, 0.36 + g * 0.22, 0.34 - g * 0.25, 1)
-      end
       local a = h < 1.8 and (0.46 + 0.52 * ((h - minH) / (1.8 - minH))) or 0.98
       t:SetAlpha(Clamp(a, 0.38, 0.98) * cap.alpha)
       SetTexShown(t, true)
@@ -1878,9 +2115,11 @@ local function RenderCap(cap)
       SetTexShown(t, false)
     end
   end
-  for s = segs + 1, maxSegs do
+  for s = segs + 1, cap.segN do
     SetTexShown(tex[s], false)
   end
+  cap.segN = segs
+  if isCinder then EB.Draw(cap) end
 end
 
 -- Creates one click-through frame for frost, below the snow overlay.
@@ -2062,7 +2301,8 @@ local function ConfigureCapArt(isCinder)
     cap.art = -1
     for s = 1, CFG.RENDER_SEGS do
       if isCinder then
-        SetTexArt(cap.tex[s], TEX_MOUND, 0.40, 0.36, 0.34, "BLEND")
+        local grey = 0.34 + 0.07 * HILL.Rnd(c * 37, s)
+        SetTexArt(cap.tex[s], TEX_MOUND, grey + 0.03, grey + 0.005, grey - 0.01, "BLEND")
       else
         SetTexArt(cap.tex[s], TEX_MOUND, 1.00, 1.00, 1.00, "BLEND")
       end
@@ -4147,7 +4387,7 @@ end
 
 -- Shake impulse listener: dislodges accumulated snow or ash off the named box with guaranteed breakup puffs.
 local function OnShake(id, strength)
-  if (S.activeEffect ~= "snow" and S.activeEffect ~= "cinders") or not S.built then return end
+  if S.activeEffect == "none" or not S.built then return end
   local target
   for c = 1, CFG.MAX_BOXES do
     local cap = capPool[c]
@@ -4272,10 +4512,11 @@ local function StepWind(dt)
   return S.windX, S.gustX
 end
 
--- Advances the beads: each grows in within 0.15 s, sits, and fades over 2.5 s. In combat one in the central area goes at once.
+-- Advances the beads: each grows in within 0.15 s, sits untouched, and fades over 2.5 s. In combat one in the central area
+-- goes at once.
 function GL.StepBeads(dt, combat)
   local ov = S.overlay
-  for d = 1, GL.MAX_BEADS do
+  for d = 1, GL.builtBeads do
     if D.active[d] then
       local age, sit, x, y = D.age[d] + dt, D.sit[d], D.x[d], D.y[d]
       D.age[d] = age
@@ -4283,7 +4524,8 @@ function GL.StepBeads(dt, combat)
       if age >= sit + 2.5 or (combat and GL.InCentre(x, y)) then
         D.active[d] = false
         SetTexShown(tex, false)
-      else
+      elseif age > sit or not D.still[d] then
+        D.still[d] = age >= 0.15
         local grow = min(1, age / 0.15)
         local size = D.size[d] * (0.7 + 0.3 * grow) * (64 / 52)
         tex:SetSize(size, size)
@@ -4297,7 +4539,7 @@ end
 -- Lets the sliding drop d take up the beads it runs over, growing a little with each.
 function GL.Absorb(d)
   local x, y, reach = L.x[d], L.y[d], L.size[d] * 0.5
-  for i = 1, GL.MAX_BEADS do
+  for i = 1, GL.builtBeads do
     if D.active[i] and abs(D.x[i] - x) < reach + D.size[i] * 0.25 and abs(D.y[i] - y) < reach then
       D.active[i] = false
       SetTexShown(D.tex[i], false)
@@ -4310,7 +4552,7 @@ end
 -- from the top as it goes, and fades with its trail after its last burst. It stretches by a tenth at most.
 function GL.StepSliders(dt)
   local ov = S.overlay
-  for d = 1, GL.MAX_SLIDERS do
+  for d = 1, GL.builtSliders do
     if L.active[d] then
       local tex, trail = L.tex[d], L.trail[d]
       local age = L.age[d] + dt
@@ -4366,9 +4608,8 @@ function GL.Step(dt)
   GL.StepSliders(dt)
 end
 
--- Spawns and advances drops under piled boxes: a 0.4-0.7s swell under the lip, then a 35-110px fall. Snow sheds melt
--- water; ash sheds small glowing flecks that fall slower, sway and flicker.
-local function StepUIDrips(dt, inten)
+-- Now and then hangs a drop under a piled box, one that was just shaken first.
+local function SpawnUIDrips(dt, inten)
   S.uiDripTimer = S.uiDripTimer - dt * (0.65 + 0.45 * inten)
   if S.uiDripTimer <= 0 then
     local spawned = false
@@ -4393,7 +4634,11 @@ local function StepUIDrips(dt, inten)
     end
     S.uiDripTimer = spawned and (disturbedPick and (0.45 + random() * 0.55) or (0.70 + random() * 0.90)) or 0.45
   end
+end
 
+-- Advances the drops under boxes: a 0.4-0.7s swell under the edge, then a 35-110px fall. Snow sheds melt water and rain runs
+-- off; ash sheds small glowing flecks that fall slower, sway and flicker.
+local function StepUIDrips(dt)
   local ov = S.overlay
   local isCinder = (S.activeEffect == "cinders")
   local uActive, uTex, uX, uY, uStartY, uVY = U.active, U.tex, U.x, U.y, U.startY, U.vy
@@ -4414,7 +4659,7 @@ local function StepUIDrips(dt, inten)
           if span > 0 then
             local pos = uUPos[u]
             uX[u] = cap.left + pos * span
-            local baseY = CapBaseY(cap, pos * 2 - 1) - 1.5
+            local baseY = U.under[u] and cap.bottom or CapBaseY(cap, pos * 2 - 1) - 1.5
             uY[u] = baseY
             uStartY[u] = baseY
           end
@@ -4533,12 +4778,12 @@ local function LandOnCap(last, i, nx, oldY, ny, catchProb, add)
   return false
 end
 
--- Lets the snow or ash on every visible box slump to its angle of repose, drift downwind in strong gusts and shrink very
--- slowly, then redraws it. A full dune keeps the slope of its own outline (cap.lim), so slumping never levels the hills.
+-- Lets the snow or ash on every visible box slump to its angle of repose, drift downwind in strong gusts and shrink by
+-- meltRate px/s, then redraws it. A full dune keeps the slope of its own outline (cap.lim), so slumping never levels the hills.
 -- Bins covered by another action bar row take nothing (zero allocations).
-local function StepDunes(dt, gustX)
+local function StepDunes(dt, gustX, meltRate)
   local binsN = CFG.BINS
-  local melt = CFG.MELT_RATE * dt
+  local melt = meltRate * dt
   local repose = CFG.REPOSE_SLOPE
   local slumpFrac = min(0.32, CFG.SLUMP_RATE * dt)
   local gustDriftDir = gustX > 22 and 1 or (gustX < -22 and -1 or 0)
@@ -4721,6 +4966,56 @@ function BL.Clear()
   end
 end
 
+-- Adds or removes a dozen snowflakes a second until there are as many as wanted; new ones come in from the top.
+local function RampFlakes(dt)
+  S.flakeDue = S.flakeDue + dt * 12
+  while S.flakeDue >= 1 do
+    S.flakeDue = S.flakeDue - 1
+    local n = S.ambientCount
+    if n < S.flakeGoal then
+      S.ambientCount = n + 1
+      SpawnSnowflake(n + 1, false)
+    elseif n > S.flakeGoal then
+      P.active[n] = false
+      SetTexShown(P.tex[n], false)
+      S.ambientCount = n - 1
+    end
+  end
+end
+
+-- Advances the tumbling chunks of a shaken snow bank.
+local function StepBursts(dt, windX)
+  local ov = S.overlay
+  local pActive, pTex, pX, pY, pVX, pVY = P.active, P.tex, P.x, P.y, P.vx, P.vy
+  local pSize, pRot, pRotV, pAlpha, pLife, pMaxLife = P.size, P.rot, P.rotV, P.alpha, P.life, P.maxLife
+  for i = CFG.BURST_START, CFG.MAX_PARTICLES do
+    if pActive[i] then
+      local life = pLife[i] - dt
+      local vy = pVY[i] - CFG.GRAVITY * dt
+      local vx = pVX[i] * (1 - 1.6 * dt) + windX * 0.35 * dt
+      local nx = pX[i] + vx * dt
+      local ny = pY[i] + vy * dt
+      if life <= 0 or ny < -16 then
+        pActive[i] = false
+        SetTexShown(pTex[i], false)
+      else
+        pLife[i] = life
+        pVX[i] = vx
+        pVY[i] = vy
+        pX[i] = nx
+        pY[i] = ny
+        local rot = pRot[i] + pRotV[i] * dt
+        pRot[i] = rot
+        local tex = pTex[i]
+        local half = pSize[i] * 0.5
+        tex:SetAlpha(pAlpha[i] * (life / pMaxLife[i]))
+        SetTexRot(tex, rot)
+        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", nx - half, ny - half)
+      end
+    end
+  end
+end
+
 -- Advances snow particles (3 depth layers + far sky decay), hit-only dunes, UI drips, frost rime, bursts, and screen drops.
 local function StepSnow(dt, inten, windX, gustX)
   local ov, screenW, screenH = S.overlay, S.screenW, S.screenH
@@ -4730,6 +5025,8 @@ local function StepSnow(dt, inten, windX, gustX)
   local pRot, pRotV, pAlpha = P.rot, P.rotV, P.alpha
   local pMeltY, pFadeSpan = P.meltY, P.fadeSpan
   local dropsEnabled = Weather.ScreenDrops()
+  local thick = 1 + 0.6 * S.snowAmount
+  if S.ambientCount ~= S.flakeGoal then RampFlakes(dt) end
 
   if dropsEnabled then
     GL.UpdateTint(dt)
@@ -4790,7 +5087,7 @@ local function StepSnow(dt, inten, windX, gustX)
           end
         else
           -- True hit-driven buildup: add snow directly to the exact hit bin (no flat global spread).
-          local landed = LandOnCap(P.lastBox, i, nx, oldY, ny, SNOW_LAYER_CATCH[layer], layer == 3 and 2.8 or 2.2)
+          local landed = LandOnCap(P.lastBox, i, nx, oldY, ny, SNOW_LAYER_CATCH[layer], (layer == 3 and 2.8 or 2.2) * thick)
 
           if landed or ny < meltY then
             SpawnSnowflake(i, false)
@@ -4814,44 +5111,19 @@ local function StepSnow(dt, inten, windX, gustX)
 
   -- Keep drops coming when no near flake crossed a suitable spot
   if dropsEnabled and S.dripCooldown <= -0.8 then
-    local x, y = GL.PickSpot()
+    local x, y = GL.PickSpot(GL.MELT)
     GL.Spawn(x, y, GL.MELT)
     S.dripCooldown = GL.MELT.gapMin + random() * (GL.MELT.gapMax - GL.MELT.gapMin)
   end
 
   if dropsEnabled then GL.Step(dt) end
-  StepUIDrips(dt, inten)
+  SpawnUIDrips(dt, inten)
+  StepUIDrips(dt)
   StepFrost(dt, inten, gustX)
 
-  local pLife, pMaxLife = P.life, P.maxLife
-  for i = CFG.BURST_START, CFG.MAX_PARTICLES do
-    if pActive[i] then
-      local life = pLife[i] - dt
-      local vy = pVY[i] - CFG.GRAVITY * dt
-      local vx = pVX[i] * (1 - 1.6 * dt) + windX * 0.35 * dt
-      local nx = pX[i] + vx * dt
-      local ny = pY[i] + vy * dt
-      if life <= 0 or ny < -16 then
-        pActive[i] = false
-        SetTexShown(pTex[i], false)
-      else
-        pLife[i] = life
-        pVX[i] = vx
-        pVY[i] = vy
-        pX[i] = nx
-        pY[i] = ny
-        local rot = pRot[i] + pRotV[i] * dt
-        pRot[i] = rot
-        local tex = pTex[i]
-        local half = pSize[i] * 0.5
-        tex:SetAlpha(pAlpha[i] * (life / pMaxLife[i]))
-        SetTexRot(tex, rot)
-        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", nx - half, ny - half)
-      end
-    end
-  end
+  StepBursts(dt, windX)
   HILL.Step(dt)
-  StepDunes(dt, gustX)
+  StepDunes(dt, gustX, CFG.MELT_RATE)
   BL.Step(dt)
 end
 
@@ -4940,11 +5212,280 @@ local function StepCinders(dt, inten)
   end
 
   SettleAsh(dt, inten)
-  StepUIDrips(dt, inten)
+  SpawnUIDrips(dt, inten)
+  StepUIDrips(dt)
   StepFrost(dt, inten, 0)
   HILL.Step(dt)
-  StepDunes(dt, gustX)
+  StepDunes(dt, gustX, CFG.MELT_RATE)
   BL.Step(dt)
+end
+
+-- Creates the frame behind the interface with the streaks and the condensation, the splashes, and the drops on the glass
+-- that only rain needs (once, at the first rain).
+function R.Build()
+  if R.built then return end
+  R.built = true
+  local ov = S.overlay
+  local back = CreateFrame("Frame", nil, ov)
+  back:SetAllPoints(ov)
+  back:EnableMouse(false)
+  pcall(back.SetFrameStrata, back, "BACKGROUND")
+  pcall(back.SetFrameLevel, back, 0)
+  R.back = back
+  R.fog = back:CreateTexture(nil, "BACKGROUND")
+  SetTexArt(R.fog, R.FOG, 1, 1, 1, "BLEND")
+  R.fog:SetAllPoints()
+  SetTexShown(R.fog, false)
+  for i = 1, R.MAX_STREAKS do
+    local tex = back:CreateTexture(nil, "ARTWORK")
+    SetTexArt(tex, R.STREAKS, 1, 1, 1, "BLEND")
+    SetTexQuad(tex, (i - 1) % 8 / 8, ((i - 1) % 8 + 1) / 8, 0, 1)
+    tex:ClearAllPoints()
+    SetTexSmooth(tex)
+    SetTexShown(tex, false)
+    R.tex[i], R.active[i] = tex, false
+  end
+  for i = 1, SP.MAX do
+    local tex = ov:CreateTexture(nil, "OVERLAY", nil, 1)
+    SetTexArt(tex, SP.ART, 1, 1, 1, "BLEND")
+    tex:ClearAllPoints()
+    SetTexSmooth(tex)
+    SetTexShown(tex, false)
+    SP.tex[i], SP.active[i] = tex, false
+  end
+  GL.Build(GL.MELT.beads + 1, GL.MAX_BEADS, GL.MELT.sliders + 1, GL.MAX_SLIDERS)
+end
+
+-- Hides everything only rain shows and resets its state (zero allocations).
+function R.Clear()
+  R.level, R.goal, R.live, R.fogAlpha, R.flakes, R.thaw = 0, 0, 0, 0, 0, false
+  if not R.built then return end
+  for i = 1, R.MAX_STREAKS do
+    R.active[i] = false
+    SetTexShown(R.tex[i], false)
+  end
+  for i = 1, SP.MAX do
+    SP.active[i] = false
+    SetTexShown(SP.tex[i], false)
+  end
+  SetTexShown(R.fog, false)
+end
+
+-- Starts streak i above the screen, slanted along its own path in the wind of that moment. A third are thin and far away.
+-- Every third one is darker than the others, so that some show against a bright sky.
+function R.SpawnStreak(i, windX)
+  local far = i % 3 == 0
+  local dark = i % 3 == 1
+  local w = far and 8 + random() * 3 or 11 + random() * 7
+  local h = far and 90 + random() * 50 or 140 + random() * 100
+  local vy = far and 820 + random() * 180 or 1150 + random() * 350
+  local vx = (S.gustDir * 110 + windX * 1.8) * (far and 0.7 or 1)
+  local x = -0.12 * S.screenW + random() * 1.24 * S.screenW
+  local y = S.screenH + random() * 220
+  local shade = dark and 0.50 or 1
+  local tex = R.tex[i]
+  R.active[i], R.x[i], R.y[i], R.vx[i], R.vy[i], R.h[i] = true, x, y, vx, vy, h
+  tex:SetSize(w, h)
+  tex:SetAlpha(far and 0.28 + random() * 0.14 or 0.42 + random() * 0.23)
+  tex:SetVertexColor(GL.r * shade, GL.g * shade, GL.b * shade, 1)
+  if type(tex.SetVertexOffset) == "function" then
+    -- Moving the two upper corners (1 left, 3 right) slants the picture without turning its cell
+    local lean = -vx / vy * h
+    pcall(tex.SetVertexOffset, tex, 1, lean, 0)
+    pcall(tex.SetVertexOffset, tex, 3, lean, 0)
+  else
+    SetTexRot(tex, vx / vy)
+  end
+  SetTexShown(tex, true)
+end
+
+-- Advances the streaks. Their number follows the strength: one that left the screen comes back only while it is wanted.
+function R.StepStreaks(dt, level, windX)
+  local wanted = level > 0 and floor(10 + level * (R.MAX_STREAKS - 10)) or 0
+  if wanted == 0 and R.live == 0 then return end
+  local back, active, tex, rx, ry, rvx, rvy, rh = R.back, R.active, R.tex, R.x, R.y, R.vx, R.vy, R.h
+  local live = 0
+  for i = 1, R.MAX_STREAKS do
+    if active[i] then
+      local y = ry[i] - rvy[i] * dt
+      if y < -rh[i] then
+        active[i] = false
+        if i <= wanted then R.SpawnStreak(i, windX) else SetTexShown(tex[i], false) end
+      else
+        rx[i], ry[i] = rx[i] + rvx[i] * dt, y
+      end
+    elseif i <= wanted then
+      R.SpawnStreak(i, windX)
+    end
+    if active[i] then
+      live = live + 1
+      tex[i]:SetPoint("BOTTOMLEFT", back, "BOTTOMLEFT", rx[i], ry[i])
+    end
+  end
+  R.live = live
+end
+
+-- Plays one splash at a random exposed spot on the top edge of a visible box, wide boxes more often. It lies on the bank where
+-- there still is one.
+function R.SpawnSplash(level)
+  local slot
+  for i = 1, SP.MAX do
+    if not SP.active[i] then slot = i break end
+  end
+  if not slot then return end
+  local cap, total = nil, 0
+  for c = 1, CFG.MAX_BOXES do
+    local box = capPool[c]
+    if box.visible and box.openBins > 0 then
+      local w = min(320, box.right - box.left)
+      total = total + w
+      if random() * total < w then cap = box end
+    end
+  end
+  if not cap then return end
+  local u = 0.03 + random() * 0.94
+  local k = floor(u * CFG.BINS) + 1
+  if cap.cover and cap.cover[k] then return end
+  local size = 24 + random() * 12 + level * 8
+  local tex = SP.tex[slot]
+  SP.active[slot], SP.age[slot], SP.frame[slot] = true, 0, -1
+  tex:SetSize(size, size)
+  tex:SetAlpha((0.60 + random() * 0.35) * cap.alpha)
+  tex:SetVertexColor(GL.r, GL.g, GL.b, 1)
+  tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", cap.left + u * (cap.right - cap.left) - size * 0.5,
+    CapBaseY(cap, u * 2 - 1) + cap.bins[k] * 0.8 - size * SP.FOOT)
+end
+
+-- Spawns splashes by the strength of the rain, up to 45 a second, and steps through their pictures.
+function R.StepSplashes(dt, level)
+  if level > 0 then
+    R.splashDue = R.splashDue - dt * (2 + 43 * level)
+    while R.splashDue <= 0 do
+      R.splashDue = R.splashDue + 0.4 + random() * 1.2
+      R.SpawnSplash(level)
+    end
+  end
+  for i = 1, SP.MAX do
+    if SP.active[i] then
+      local frame = floor(SP.age[i] * SP.FPS)
+      SP.age[i] = SP.age[i] + dt
+      if frame >= SP.FRAMES then
+        SP.active[i] = false
+        SetTexShown(SP.tex[i], false)
+      elseif frame ~= SP.frame[i] then
+        SP.frame[i] = frame
+        local col, row = frame % 4, floor(frame / 4)
+        SetTexQuad(SP.tex[i], col / 4, (col + 1) / 4, row / 2, (row + 1) / 2)
+        SetTexShown(SP.tex[i], true)
+      end
+    end
+  end
+end
+
+-- Hangs drops under the lower edges of random visible boxes that are not at the bottom of the screen.
+function R.SpawnDrips(dt, level)
+  R.dripDue = R.dripDue - dt * (0.6 + 4.4 * level)
+  if R.dripDue > 0 then return end
+  R.dripDue = 0.5 + random()
+  local found, pick = 0, nil
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.visible and cap.bottom > 30 then
+      found = found + 1
+      if random(1, found) == 1 then pick = c end
+    end
+  end
+  if pick then TrySpawnUIDrip(pick, true) end
+end
+
+-- Puts rain on the screen glass, two to eight drops a second, and in heavy rain out of combat a faint condensation at the
+-- edges of the screen, which lies behind the interface to keep it readable.
+function R.StepGlass(dt, level)
+  local combat = InCombat()
+  local drops = Weather.ScreenDrops()
+  if drops then
+    local cfg = GL.RAIN
+    cfg.beads = floor(10 + level * (GL.MAX_BEADS - 10))
+    cfg.sliders = floor(1.5 + level * (GL.MAX_SLIDERS - 1))
+    if R.goal > 0 and level > 0 then
+      R.dropDue = R.dropDue - dt * (1.2 + 6.8 * level)
+      while R.dropDue <= 0 do
+        R.dropDue = R.dropDue + 0.5 + random()
+        local x, y = GL.PickSpot(cfg)
+        GL.Spawn(x, y, cfg)
+      end
+    end
+    GL.Step(dt)
+  end
+  local fog = drops and not combat and 0.60 * Clamp((level - 0.6) / 0.4, 0, 1) or 0
+  if fog ~= R.fogAlpha then
+    local step = dt * (combat and 0.8 or 0.12)
+    R.fogAlpha = fog > R.fogAlpha and min(fog, R.fogAlpha + step) or max(fog, R.fogAlpha - step)
+    R.fog:SetAlpha(R.fogAlpha)
+    SetTexShown(R.fog, R.fogAlpha > 0)
+  end
+end
+
+-- Lets the snowflakes that were in the air when the snow ended fall on and fade within three seconds.
+function R.FadeFlakes(dt, windX)
+  R.flakes = max(0, R.flakes - dt / 3)
+  for i = 1, S.ambientCount do
+    if P.active[i] then
+      local half = P.size[i] * 0.5
+      P.x[i], P.y[i] = P.x[i] + windX * dt, P.y[i] + P.vy[i] * dt
+      P.tex[i]:SetAlpha(P.alpha[i] * R.flakes)
+      P.tex[i]:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", P.x[i] - half, P.y[i] - half)
+      if R.flakes == 0 then
+        P.active[i] = false
+        SetTexShown(P.tex[i], false)
+      end
+    end
+  end
+  if R.flakes == 0 then S.ambientCount = 0 end
+end
+
+-- Melts what is left of the snow banks, faster in heavy rain, with their frost. Ends when everything is bare.
+function R.Thaw(dt, level)
+  HILL.Step(dt)
+  StepDunes(dt, 0, 0.22 + 0.40 * level)
+  S.lastFrostGustSeq = S.gustSeq -- gusts add no frost in rain
+  StepFrost(dt, 1, 0)
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.visible and (cap.total > 0 or cap.frost + cap.gustFrost > 0.02) then return end
+  end
+  R.thaw = false
+end
+
+-- Returns true when nothing of the rain or snow is left on the screen.
+function R.Done()
+  if R.live > 0 or R.flakes > 0 or R.thaw or R.fogAlpha > 0 then return false end
+  for d = 1, GL.builtBeads do if D.active[d] then return false end end
+  for d = 1, GL.builtSliders do if L.active[d] then return false end end
+  for u = 1, CFG.MAX_UI_DRIPS do if U.active[u] then return false end end
+  return true
+end
+
+-- Advances the rain: its strength moves to the wanted one, from nothing to heavy in seven seconds. When the weather has
+-- cleared and everything is gone, the effect for the zone takes over (zero allocations while it rains).
+function R.Step(dt)
+  local windX = StepWind(dt)
+  local level = R.level
+  if level < R.goal then level = min(R.goal, level + dt / 7) else level = max(R.goal, level - dt / 5) end
+  R.level = level
+  GL.UpdateTint(dt)
+  R.StepStreaks(dt, level, windX)
+  R.StepSplashes(dt, level)
+  R.StepGlass(dt, level)
+  if level > 0 then R.SpawnDrips(dt, level) end
+  StepUIDrips(dt)
+  StepBursts(dt, windX)
+  if R.flakes > 0 then R.FadeFlakes(dt, windX) end
+  if R.thaw then R.Thaw(dt, level) end
+  if S.activeEffect == "clearing" and level == 0 and R.Done() then
+    S.activeEffect = "none"
+    Weather.Refresh()
+  end
 end
 
 -- Safely checks whether a mouse button ("LeftButton" or "RightButton") is currently pressed.
@@ -5093,7 +5634,7 @@ local function StepWalkClear(dt)
   S.walkTurnAccum = 0
 end
 
--- Zero-allocation per-frame physics step for snowfall, snow dunes, wind gusts, screen-glass drips, bursts, and cinders.
+-- Zero-allocation per-frame physics step for snow, rain, or cinders, and for what touches the banks.
 local function OnUpdate(_, dt)
   dt = SafeNum(dt)
   if not dt or dt <= 0 then return end
@@ -5119,6 +5660,8 @@ local function OnUpdate(_, dt)
     StepSnow(dt, inten, windX, gustX)
   elseif S.activeEffect == "cinders" then
     StepCinders(dt, inten)
+  elseif S.activeEffect ~= "none" then
+    R.Step(dt)
   end
   StepWalkClear(dt)
 end
@@ -5155,23 +5698,7 @@ local function EnsureBuilt()
     P.lastBox[i] = 0
   end
 
-  for d = 1, GL.MAX_BEADS do
-    local tex = ov:CreateTexture(nil, "OVERLAY", nil, 2)
-    tex:ClearAllPoints()
-    SetTexSmooth(tex)
-    SetTexShown(tex, false)
-    D.tex[d], D.active[d] = tex, false
-  end
-  for d = 1, GL.MAX_SLIDERS do
-    local trail = ov:CreateTexture(nil, "OVERLAY", nil, 2)
-    local tex = ov:CreateTexture(nil, "OVERLAY", nil, 3)
-    trail:ClearAllPoints()
-    tex:ClearAllPoints()
-    SetTexSmooth(tex)
-    SetTexShown(trail, false)
-    SetTexShown(tex, false)
-    L.tex[d], L.trail[d], L.active[d] = tex, trail, false
-  end
+  GL.Build(1, GL.MELT.beads, 1, GL.MELT.sliders)
   for i = 1, CFG.MAX_GRAINS do
     local tex = ov:CreateTexture(nil, "OVERLAY")
     tex:ClearAllPoints()
@@ -5216,6 +5743,16 @@ local function EnsureBuilt()
       SetTexShown(t, false)
       tex[s] = t
     end
+    local ember = {}
+    for e = 1, EB.MAX do
+      local t = ov:CreateTexture(nil, "ARTWORK", nil, 1)
+      local col = EMBER_COLORS[e % 2 + 2]
+      SetTexArt(t, TEX_EMBER, col[1], col[2], col[3], "ADD")
+      t:ClearAllPoints()
+      SetTexSmooth(t)
+      SetTexShown(t, false)
+      ember[e] = t
+    end
     local host = FR.NewHost(ov)
     local frostL, glowL = FR.NewPair(host)
     local frostR, glowR = FR.NewPair(host)
@@ -5258,6 +5795,9 @@ local function EnsureBuilt()
       fitId = nil, fitSig = 0, fitSpan = 0,
       edgeId = nil, edgeL = 0, edgeR = 0, edgeB = 0, edgeT = 0,
       cornerL = false, cornerR = false, strongL = 1, strongR = 1,
+      segN = 0,     -- textures the bank used at its last drawing
+      ember = ember,
+      emberOn = false,
       art = -1,     -- which picture the bank uses now (see RenderCap)
       open = {},     -- exposed bins, in order
       limTotal = 1,
@@ -5301,12 +5841,15 @@ local function StopSimulation()
   S.windX = 0
   S.gustSeq = 0
   S.lastFrostGustSeq = 0
+  S.gameSnow = false
+  S.snowAmount = 0
   if not S.built then return end
   S.overlay:SetScript("OnUpdate", nil)
   for i = 1, CFG.MAX_PARTICLES do
     P.active[i] = false
     SetTexShown(P.tex[i], false)
   end
+  R.Clear()
   GL.Clear()
   BL.Clear()
   ClearAllUIDrips()
@@ -5314,10 +5857,50 @@ local function StopSimulation()
   S.overlay:Hide()
 end
 
--- Re-evaluates mode, zone, combat state and intensity, starting/updating or stopping the simulation.
+-- Starts rain (raining) or lets the weather clear, coming from the effect `was`. After snow the banks, drips and drops stay
+-- and the last flakes fade; otherwise everything starts empty.
+function R.Enter(was, raining)
+  R.Build()
+  S.activeEffect = raining and "rain" or "clearing"
+  S.isColdZone, S.gameSnow, S.snowAmount = false, false, 0
+  if was == "none" or was == "cinders" then
+    R.Clear()
+    ClearAllCaps()
+    GL.Clear()
+    BL.Clear()
+    ClearAllUIDrips()
+    ConfigureCapArt(false)
+    for i = 1, CFG.MAX_PARTICLES do
+      P.active[i] = false
+      SetTexShown(P.tex[i], false)
+    end
+    S.ambientCount = 0
+    SyncCaps(true)
+    S.discoverTimer = 0
+  else
+    SyncCaps(S.discoverTimer >= CFG.DISCOVER_INTERVAL)
+    if was == "snow" then
+      BL.Clear()
+      R.thaw, R.flakes = true, 1
+    end
+  end
+  R.goal = raining and WX.RainStrength() or 0
+  if not raining and was ~= "clearing" then GL.LetGo() end
+end
+
+-- Re-evaluates mode, game weather, zone, combat state and intensity, starting/updating or stopping the simulation. Rain and
+-- snow that end with the game's weather or at a door fade out ("clearing"); a change of mode or combat acts at once.
 function Weather.Refresh()
   AttachShakeListener()
-  local want = ResolveEffect()
+  WX.ReadPlace()
+  WX.Watch()
+  local db = Weather.EnsureDB()
+  local was = S.activeEffect
+  local want, gameSnow = ResolveEffect()
+  if want ~= "rain" and db.mode == "auto" and not (db.pauseCombat and InCombat())
+    and (was == "rain" or was == "clearing" or (was == "snow" and want == "none" and (S.gameSnow or WX.kind == "rain"))) then
+    want = "clearing"
+  end
   if want == "none" then
     StopSimulation()
     return
@@ -5327,13 +5910,23 @@ function Weather.Refresh()
   if not S.built then return end
   UpdateOverlayMetrics()
 
-  local db = Weather.EnsureDB()
-  local targetCount = floor(Clamp(84 * db.intensity, 28, CFG.AMBIENT_MAX) + 0.5)
-  local switching = want ~= S.activeEffect
+  if want == "rain" or want == "clearing" then
+    R.Enter(was, want == "rain")
+    S.overlay:Show()
+    S.overlay:SetScript("OnUpdate", OnUpdate)
+    return
+  end
+
+  local base = floor(Clamp(84 * db.intensity, 28, CFG.AMBIENT_MAX) + 0.5)
+  local switching = want ~= was
   S.activeEffect = want
   S.isColdZone = (want == "snow") and IsColdSnowZone() or false
+  S.gameSnow = gameSnow == true
+  S.snowAmount = want == "snow" and db.mode == "auto" and WX.kind == "snow" and WX.outdoors and WX.amount or 0
+  local goal = min(CFG.AMBIENT_MAX, floor(base * (1 + 0.9 * S.snowAmount) + 0.5))
 
   if switching then
+    R.Clear()
     ClearAllCaps()
     GL.Clear()
     BL.Clear()
@@ -5347,27 +5940,30 @@ function Weather.Refresh()
     end
     SyncCaps(true)
     S.discoverTimer = 0
-    for i = 1, targetCount do
+    -- Snow that begins with the game's weather starts from an empty sky
+    local first = S.gameSnow and 0 or base
+    for i = 1, first do
       if want == "snow" then SpawnSnowflake(i, true) else SpawnCinder(i, true) end
     end
-    for i = targetCount + 1, CFG.AMBIENT_MAX do
+    for i = first + 1, CFG.AMBIENT_MAX do
       P.active[i] = false
       SetTexShown(P.tex[i], false)
     end
+    S.ambientCount = first
   else
     SyncCaps(S.discoverTimer >= CFG.DISCOVER_INTERVAL)
-    if targetCount > S.ambientCount then
-      for i = S.ambientCount + 1, targetCount do
+    if base ~= S.flakeBase then
+      for i = S.ambientCount + 1, goal do
         if want == "snow" then SpawnSnowflake(i, true) else SpawnCinder(i, true) end
       end
-    elseif targetCount < S.ambientCount then
-      for i = targetCount + 1, S.ambientCount do
+      for i = goal + 1, S.ambientCount do
         P.active[i] = false
         SetTexShown(P.tex[i], false)
       end
+      S.ambientCount = goal
     end
   end
-  S.ambientCount = targetCount
+  S.flakeBase, S.flakeGoal = base, goal
 
   S.overlay:Show()
   S.overlay:SetScript("OnUpdate", OnUpdate)
@@ -5408,6 +6004,7 @@ function Weather.AddBinSnow(boxId, binIdx, amount)
     if cap.boxId == boxId and cap.visible then
       if cap.cover and cap.cover[idx] then return false end
       cap.bins[idx] = Clamp(cap.bins[idx] + amt, 0, cap.lim[idx])
+      R.thaw = true
       RenderCap(cap)
       return true
     end
@@ -5473,8 +6070,8 @@ function Weather.Stats()
     for i = 1, CFG.AMBIENT_MAX do if P.active[i] then amb = amb + 1 end end
     for i = CFG.BURST_START, CFG.MAX_PARTICLES do if P.active[i] then burst = burst + 1 end end
     for c = 1, CFG.MAX_BOXES do snow = snow + capPool[c].total end
-    for d = 1, GL.MAX_BEADS do if D.active[d] then drips = drips + 1 end end
-    for d = 1, GL.MAX_SLIDERS do if L.active[d] then drips = drips + 1 end end
+    for d = 1, GL.builtBeads do if D.active[d] then drips = drips + 1 end end
+    for d = 1, GL.builtSliders do if L.active[d] then drips = drips + 1 end end
     for u = 1, CFG.MAX_UI_DRIPS do if U.active[u] then uiDrips = uiDrips + 1 end end
   end
   return S.activeEffect, amb, burst, snow, drips, uiDrips
@@ -5555,12 +6152,25 @@ end
 -- Returns the drops on the screen glass as a list of { x, y, size, slides } (offline tests and diagnostics only).
 function Weather.GlassDrops()
   local out = {}
-  for d = 1, GL.MAX_BEADS do
+  for d = 1, GL.builtBeads do
     if D.active[d] then out[#out + 1] = { D.x[d], D.y[d], D.size[d], false } end
   end
-  for d = 1, GL.MAX_SLIDERS do
+  for d = 1, GL.builtSliders do
     if L.active[d] then out[#out + 1] = { L.x[d], L.y[d], L.size[d], true } end
   end
+  return out
+end
+
+-- Returns the state of the rain: strength now and wanted, active streaks, splashes, drips, beads and sliding drops, the alpha
+-- of the condensation, and the pool sizes (diagnostics and offline tests only).
+function Weather.RainStats()
+  local out = {
+    level = R.level, goal = R.goal, streaks = R.live, splashes = 0, drips = Weather.UIDripCount(), beads = 0, sliders = 0,
+    fog = R.fogAlpha, maxStreaks = R.MAX_STREAKS, maxSplashes = SP.MAX, maxBeads = GL.MAX_BEADS, maxSliders = GL.MAX_SLIDERS,
+  }
+  for i = 1, SP.MAX do if SP.active[i] then out.splashes = out.splashes + 1 end end
+  for d = 1, GL.builtBeads do if D.active[d] then out.beads = out.beads + 1 end end
+  for d = 1, GL.builtSliders do if L.active[d] then out.sliders = out.sliders + 1 end end
   return out
 end
 
@@ -5713,6 +6323,14 @@ function Weather.DebugPrint(sayFn)
     db.pauseCombat and "on" or "off", db.includeGameUI and "on" or "off",
     db.snowInTowns and "on" or "off", db.screenDrops and "on" or "off",
     db.frostEffects and "on" or "off", count))
+  local r = Weather.RainStats()
+  say(string.format("  game weather: api=%s event=%s type=%s intensity=%s read=%s %s rainSetting=%s",
+    WX.hasAPI and "yes" or "missing", WX.hasEvent and "yes" or "missing", WX.Describe(WX.rawType), WX.Describe(WX.rawAmount),
+    WX.kind and string.format("%s/%.2f", WX.kind, WX.amount) or "none", WX.outdoors and "outdoors" or "indoors",
+    db.rain and "on" or "off"))
+  say(string.format("  rain: strength=%.2f/%.2f streaks=%d/%d splashes=%d/%d drips=%d beads=%d/%d sliders=%d/%d fog=%.2f",
+    r.level, r.goal, r.streaks, r.maxStreaks, r.splashes, r.maxSplashes, r.drips, r.beads, r.maxBeads, r.sliders, r.maxSliders,
+    r.fog))
   if count == 0 then
     say("  boxes: none")
   else
@@ -5746,7 +6364,7 @@ function Weather.DebugPrint(sayFn)
   end
 end
 
--- Registers zone, resting, combat, and Edit Mode layout events to update ambient weather safely (never COMBAT_LOG_EVENT_UNFILTERED).
+-- Registers weather, zone, resting, combat, and Edit Mode layout events to update ambient weather safely (never COMBAT_LOG_EVENT_UNFILTERED).
 if CreateFrame then
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_LOGIN")
@@ -5758,7 +6376,15 @@ if CreateFrame then
   ev:RegisterEvent("PLAYER_REGEN_DISABLED")
   ev:RegisterEvent("PLAYER_REGEN_ENABLED")
   pcall(ev.RegisterEvent, ev, "EDIT_MODE_LAYOUTS_UPDATED")
+  WX.hasEvent = pcall(ev.RegisterEvent, ev, "WEATHER_CHANGED")
+  pcall(ev.RegisterEvent, ev, "MINIMAP_UPDATE_ZOOM") -- sent when the player goes in or out of a building
+  WX.LoadTypes()
   ev:SetScript("OnEvent", function(_, event)
+    if event == "MINIMAP_UPDATE_ZOOM" then
+      if WX.kind and WX.ReadPlace() then Weather.Refresh() end
+      return
+    end
+    WX.Read()
     if event == "EDIT_MODE_LAYOUTS_UPDATED" then
       S.discoverTimer = CFG.DISCOVER_INTERVAL
     end

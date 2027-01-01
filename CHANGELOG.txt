@@ -1,6 +1,11 @@
 Grand Creator Kit changelog
 
 Unreleased
+- Rain: when it rains in the game and you are outdoors, rain falls behind your interface, splashes on the same elements that collect snow, drips from their lower edges and leaves drops on the screen glass. It follows the strength of the game's rain, builds up and stops gradually, and melts snow banks and frost. Heavy rain adds a faint condensation at the screen edges, out of combat only. Needs a client that reports its weather to addons.
+- New setting Follow the Game's Rain (on by default) and new weather mode Rain, which shows rain anywhere. Both are also in Grand Spotlight.
+- When it snows in the game, snowfall gets heavier with it, and it also snows in zones that are not cold. Towns still need Snow in Towns.
+- Ash banks are grey with a few small embers that glow up and die down in changing places, instead of regular orange bands.
+- `/gdebug weather` shows the weather the game reports and the state of the rain.
 - Snow and ash banks are hilly: every element has its own dunes and dips, also when fully piled up, and the dunes slowly wander with the wind.
 - Gusts now and then blow a thin wisp of powder off a crest. Some of it settles on the next dune or on an element below. In ash weather a few faint embers fly along.
 - Frost and soot come in many patterns and are cut to the element: rounded corners on panels, round inside portraits, and one piece per icon on action bars.

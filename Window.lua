@@ -346,29 +346,31 @@ local function RadarPage(page)
     "Overlay Map Scanlines", "Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch.")
 end
 
-local WEATHER_MODES = { "off", "auto", "snow", "cinders" }
+local WEATHER_MODES = { "off", "auto", "snow", "rain", "cinders" }
 local WEATHER_MODE_NAMES = {
   off = LocKey("Off"),
   auto = LocKey("Auto (By Zone)"),
   snow = LocKey("Snow"),
+  rain = LocKey("Rain"),
   cinders = LocKey("Ashes & Cinders"),
 }
 local WEATHER_ACTIVE_NAMES = {
   none = LocKey("None"),
   snow = LocKey("Snow"),
+  rain = LocKey("Rain"),
   cinders = LocKey("Ashes & Cinders"),
 }
 
 -- Builds the Ambient Weather settings tab inside Grand Creator Kit.
 local function WeatherPage(page)
   W.Header(page, "Ambient Weather", 0, 0, MW)
-  local note = W.Label(page, "Optional ambient snow or drifting ashes and cinders over your UI. Snow settles along the top edge of Grand addon frames (except Grand Radar) and shakes off when you type.", 0, -28, "GameFontHighlightSmall")
+  local note = W.Label(page, "Optional snow, rain or drifting ashes and cinders over your UI. Snow settles along the top edge of Grand addon frames (except Grand Radar) and shakes off when you type.", 0, -28, "GameFontHighlightSmall")
   note:SetWidth(MW); note:SetWordWrap(true); note:SetTextColor(0.75, 0.75, 0.75)
   local mode = W.Choice(page, "Weather Mode", 0, -82, MW, WEATHER_MODES, WEATHER_MODE_NAMES, ns.Weather.Mode, function(v)
     ns.Weather.SetMode(v)
     W.Refresh()
   end)
-  W.Tip(mode, "Weather Mode", "Auto enables snow in snowy zones and ashes and cinders in volcanic zones. Pick Snow or Ashes & Cinders to test anywhere, or Off to disable.")
+  W.Tip(mode, "Weather Mode", "Auto follows the game's rain and snow, adds light snow in snowy zones, and shows ashes and cinders in volcanic zones. Pick Snow, Rain or Ashes & Cinders to see it anywhere, or Off to disable.")
   W.Tip(W.Slider(page, "Intensity", 0, -112, MW, ns.WEATHER_RANGES.intensity, ns.Weather.Intensity, function(v)
     ns.Weather.SetIntensity(v)
     W.Refresh()
@@ -388,13 +390,17 @@ local function WeatherPage(page)
   W.Tip(W.Check(page, "Screen-Glass Snowdrops", 0, -220, ns.Weather.ScreenDrops, function(v)
     ns.Weather.SetScreenDrops(v)
     W.Refresh()
-  end, MW), "Screen-Glass Snowdrops", "Occasionally lets foreground snowflakes melt into glossy droplets that pause and drip down the screen glass.")
+  end, MW), "Screen-Glass Snowdrops", "Lets water gather on the screen glass: a melted snowflake now and then, and many more drops in the rain. Most stay near the edges of the screen.")
   W.Tip(W.Check(page, "UI Frost & Rime", 0, -246, ns.Weather.FrostEffects, function(v)
     ns.Weather.SetFrostEffects(v)
     W.Refresh()
   end, MW), "UI Frost & Rime", "Builds icy frost on the edges of UI frames, portraits and action icons and keeps it while snow is piled on them. In ash weather, soot with a faint ember glow forms instead.")
+  W.Tip(W.Check(page, "Follow the Game's Rain", 0, -272, ns.Weather.Rain, function(v)
+    ns.Weather.SetRain(v)
+    W.Refresh()
+  end, MW), "Follow the Game's Rain", "In Auto mode, lets rain fall over your UI and run down the screen glass while it rains in the game and you are outdoors.")
   local status = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  status:SetPoint("TOPLEFT", 0, -280); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
+  status:SetPoint("TOPLEFT", 0, -306); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
   W.OnRefresh(function()
     local eff = ns.Weather.ActiveEffect()
     if ns.Weather.IsCombatPaused() then
@@ -661,6 +667,22 @@ function ns.RegisterCreatorSettings()
       set = function(v) ns.Weather.SetFrostEffects(v); W.Refresh() end,
       combatSafe = true,
       keywords = "weather frost rime ice icicles cold wind corners snow",
+    },
+    {
+      id = "creator.weatherRain",
+      label = L["Weather: Follow the Game's Rain"],
+      get = ns.Weather.Rain,
+      set = function(v) ns.Weather.SetRain(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather rain raining storm wet drops splash auto",
+    },
+    {
+      id = "creator.weatherForceRain",
+      label = L["Weather: Toggle Rain"],
+      get = function() return ns.Weather.Mode() == "rain" end,
+      set = function(v) ns.Weather.SetMode(v and "rain" or "auto"); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather rain raining storm wet ambient",
     },
     {
       id = "creator.weatherSnow",

@@ -657,7 +657,7 @@ local function BuildPage3(f)
   f.chkDrops = MakeWizardCheck(p, LocKey("Screen-Glass Snowdrops"), 24, -180, WIDTH - 48, function(on)
     state.screenDrops = on
   end)
-  W.Tip(f.chkDrops, "Screen-Glass Snowdrops", "Occasionally lets foreground snowflakes melt into glossy droplets that pause and drip down the screen glass.")
+  W.Tip(f.chkDrops, "Screen-Glass Snowdrops", "Lets water gather on the screen glass: a melted snowflake now and then, and many more drops in the rain. Most stay near the edges of the screen.")
 
   f.chkFrost = MakeWizardCheck(p, LocKey("UI Frost & Rime"), 24, -210, WIDTH - 48, function(on)
     state.frostEffects = on

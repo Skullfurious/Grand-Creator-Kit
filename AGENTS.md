@@ -6,6 +6,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 
 - `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
 - Latest: `Weather.lua` finds elements by what is on screen (`SC`), confirmed in game. Each bank fills up to its own outline (`HILL`, limits in `cap.lim`) that wanders with the wind; `BL` blows powder off crests; `FR` cuts frost to panels, portraits and action icons (`media\weather_frost.tga`, `weather_soot.tga`); everything takes the element's alpha. Drops on the glass are in `GL`, their settings in `GL.MELT`. Checked offline only: hills, blowing snow, frost placement, drops.
+- Rain and the game's weather are built and checked offline only. `WX` in `Weather.lua` reads `C_Weather.GetCurrentWeather()` and `WEATHER_CHANGED`; the call, its type numbers (`WX.TYPES`, inferred) and the scale of its strength are not yet confirmed in the client. `WX.Wanted` decides between mode, game weather and zone; `R` draws the rain; `clearing` is the effect while rain or reported snow fades out. `EB` draws the embers on ash.
 - The edge sheets and the snow ball were drawn by a script kept outside this repository; the drop sheets come from the maintainer's rain-on-glass tool.
 - **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
@@ -22,7 +23,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 |---|---|
 | `ThemeKit.lua` | Copy; change only the master in `..\theme-kit`. Theme format, built-in themes, reading saved themes, drawing colors, the link to this addon |
 | `Core.lua` | Saved themes, running addons, checks on values, theme codes |
-| `Weather.lua` | Zone-aware ambient snow and ashes/cinders particle engine with bounding-box accumulation and shake-off |
+| `Weather.lua` | Ambient snow, rain and ashes/cinders by zone and game weather: particle engine with bounding-box accumulation and shake-off |
 | `Draft.lua` | The theme being edited, and live preview |
 | `Widgets.lua`, `Preview.lua`, `Window.lua`, `Install.lua` | Controls, the picture, the window, and the 3-page first-run setup wizard |
 
