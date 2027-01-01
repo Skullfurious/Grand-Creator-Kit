@@ -173,8 +173,10 @@ local CFG = {
   MAX_DRIPS = 6,          -- concurrent screen-glass refractive snowdrops
   MAX_UI_DRIPS = 16,      -- dedicated underside UI element melting drip pool
   UI_DRIP_MIN_SNOW = 2.5, -- minimum bin snow height (px) before a UI frame drips
-  MAX_BOXES = 28,
-  MAX_EXT_BOXES = 24,
+  MAX_BOXES = 36,
+  MAX_EXT_BOXES = 32,
+  MAX_EM_SCAN = 96,
+  MAX_EM_SKIP_LOG = 32,
   MAX_COLLECT_BTNS = 160,
   BINS = 20,
   RENDER_SEGS = 32,
@@ -240,7 +242,8 @@ local EXT_CHAT_TABS = {
   "GeneralDockManager", "ChatFrame1Tab", "ChatFrame2Tab", "ChatFrame3Tab",
 }
 local EXT_QUEST_NAMES = {
-  "ObjectiveTrackerFrame", "WatchFrame", "QuestWatchFrame",
+  "ObjectiveTrackerFrame", "QuestObjectiveTracker", "ScenarioObjectiveTracker",
+  "ObjectiveTrackerBlocksFrame", "WatchFrame", "QuestWatchFrame",
   "Questie_BaseFrame", "QuestieTrackerBaseFrame", "KalielsTrackerFrame",
   "FlareQuestTracker", "FlareUI_QuestTracker", "Flare_QuestTracker", "MonkeyQuestFrame",
 }
@@ -249,6 +252,7 @@ local EXT_MINIMAP_NAMES = {
 }
 local EXT_UNIT_SPECS = {
   { name = "PlayerFrame",          unit = "player" },
+  { name = "FlareUI_Player",       unit = "player" },
   { name = "FlarePlayerFrame",     unit = "player" },
   { name = "FlareUI_PlayerFrame",  unit = "player" },
   { name = "Flare_PlayerFrame",    unit = "player" },
@@ -259,6 +263,7 @@ local EXT_UNIT_SPECS = {
   { name = "ZPerl_Player",         unit = "player" },
   { name = "PlayerFrameHealthBar", unit = "player" },
   { name = "TargetFrame",          unit = "target" },
+  { name = "FlareUI_Target",       unit = "target" },
   { name = "FlareTargetFrame",     unit = "target" },
   { name = "FlareUI_TargetFrame",  unit = "target" },
   { name = "Flare_TargetFrame",    unit = "target" },
@@ -268,6 +273,7 @@ local EXT_UNIT_SPECS = {
   { name = "XPerl_Target",         unit = "target" },
   { name = "ZPerl_Target",         unit = "target" },
   { name = "FocusFrame",           unit = "focus"  },
+  { name = "FlareUI_Focus",        unit = "focus"  },
   { name = "FlareFocusFrame",      unit = "focus"  },
   { name = "FlareUI_FocusFrame",   unit = "focus"  },
   { name = "Flare_FocusFrame",     unit = "focus"  },
@@ -275,6 +281,7 @@ local EXT_UNIT_SPECS = {
   { name = "SUFUnitfocus",         unit = "focus"  },
   { name = "oUF_Focus",            unit = "focus"  },
   { name = "PetFrame",             unit = "pet"    },
+  { name = "FlareUI_Pet",          unit = "pet"    },
   { name = "FlarePetFrame",        unit = "pet"    },
   { name = "FlareUI_PetFrame",     unit = "pet"    },
   { name = "Flare_PetFrame",       unit = "pet"    },
@@ -397,9 +404,17 @@ local EM = {
   },
   ALLOW_NAMES = {
     PlayerFrame               = { kind = "unit",    gate = "always", unit = "player" },
+    FlareUI_Player            = { kind = "unit",    gate = "always", unit = "player" },
+    FlareUI_PlayerFrame       = { kind = "unit",    gate = "always", unit = "player" },
     TargetFrame               = { kind = "unit",    gate = "unit",   unit = "target" },
+    FlareUI_Target            = { kind = "unit",    gate = "unit",   unit = "target" },
+    FlareUI_TargetFrame       = { kind = "unit",    gate = "unit",   unit = "target" },
     FocusFrame                = { kind = "unit",    gate = "unit",   unit = "focus"  },
+    FlareUI_Focus             = { kind = "unit",    gate = "unit",   unit = "focus"  },
+    FlareUI_FocusFrame        = { kind = "unit",    gate = "unit",   unit = "focus"  },
     PetFrame                  = { kind = "unit",    gate = "unit",   unit = "pet"    },
+    FlareUI_Pet               = { kind = "unit",    gate = "unit",   unit = "pet"    },
+    FlareUI_PetFrame          = { kind = "unit",    gate = "unit",   unit = "pet"    },
     PartyFrame                = { kind = "party",   gate = "party"  },
     CompactRaidFrameContainer = { kind = "raid",    gate = "raid"   },
     BossTargetFrameContainer  = { kind = "unit",    gate = "unit",   unit = "boss1"  },
@@ -407,10 +422,14 @@ local EM = {
     MinimapCluster            = { kind = "minimap", gate = "always" },
     Minimap                   = { kind = "minimap", gate = "always" },
     ObjectiveTrackerFrame     = { kind = "quest",   gate = "always" },
+    QuestObjectiveTracker     = { kind = "quest",   gate = "always" },
     WatchFrame                = { kind = "quest",   gate = "always" },
     QuestWatchFrame           = { kind = "quest",   gate = "always" },
+    FlareQuestTracker         = { kind = "quest",   gate = "always" },
+    FlareUI_QuestTracker      = { kind = "quest",   gate = "always" },
     ChatFrame1                = { kind = "chat",    gate = "always" },
     MainActionBar             = { kind = "bar",     gate = "always" },
+    MainMenuBar               = { kind = "bar",     gate = "always" },
     MultiBarBottomLeft        = { kind = "bar",     gate = "always" },
     MultiBarBottomRight       = { kind = "bar",     gate = "always" },
     MultiBarRight             = { kind = "bar",     gate = "always" },
@@ -442,6 +461,11 @@ local EM = {
   SPEC_BOSS    = { kind = "unit",    gate = "unit",   unit = "boss1"  },
   BAR_BUTTONS  = {},
   SYS_IDS      = {},
+  PORTRAIT_IDS = {},
+  BAR_PART_IDS = {},
+  BAR_ROW_SUB  = {},
+  SKIPS        = {},
+  skipCount    = 0,
   FOUND        = { chat = false, minimap = false, quest = false },
 }
 do
@@ -465,8 +489,12 @@ do
     end
     EM.BAR_BUTTONS[barName] = list
   end
-  for i = 1, 48 do
+  EM.BAR_BUTTONS.MainMenuBar = EM.BAR_BUTTONS.MainActionBar
+  for i = 1, CFG.MAX_EM_SCAN do
     EM.SYS_IDS[i] = "em.sys." .. i
+  end
+  for i = 1, CFG.MAX_EM_SKIP_LOG do
+    EM.SKIPS[i] = { name = nil, reason = nil }
   end
 end
 
@@ -501,6 +529,18 @@ local S = {
   lastChatText = nil,
   visFrame = nil,
   visDepth = 0,
+  visMaxDepth = 3,
+  scanFrame = nil,
+  scanDepth = 0,
+  scanMaxDepth = 4,
+  scanExclude = nil,
+  scanUL = 0, scanUR = 0, scanUB = 0, scanUT = 0,
+  scanUnit = nil,
+  scanPL = 0, scanPR = 0,
+  scanBest = nil,
+  scanBestScore = -1e9,
+  scanBtnFound = 0,
+  scanBtnVis = 0,
   -- Smooth periodic wind gust state
   gustTimer = 4.5,
   gustAge = 0,
@@ -557,6 +597,8 @@ for e = 1, CFG.MAX_EXT_BOXES do
     id = nil, frame = nil, left = 0, right = 0, bottom = 0, top = 0,
     topPad = 0, isChat = false, unit = nil, gate = nil, source = "fallback",
     useSelection = false, emActionBar = false,
+    shape = "flat", domeDrop = 0,
+    partKind = nil, partFrame = nil, clipRef = nil, clipSide = nil,
   }
 end
 
@@ -978,6 +1020,13 @@ local function ReadRectRaw(f)
     local okS, s = pcall(f.GetEffectiveScale, f)
     s = okS and SafeNum(s) or nil
     if s and s > 0 then fScale = s end
+  elseif type(f.GetParent) == "function" then
+    local okP, p = pcall(f.GetParent, f)
+    if okP and IsFrameObj(p) and type(p.GetEffectiveScale) == "function" then
+      local okS, s = pcall(p.GetEffectiveScale, p)
+      s = okS and SafeNum(s) or nil
+      if s and s > 0 then fScale = s end
+    end
   end
   local ratio = fScale / ovScale
   return l * ratio, r * ratio, b * ratio, t * ratio, ratio
@@ -1546,33 +1595,35 @@ local function ConfigureCapArt(isCinder)
 end
 
 -- Returns true if rect (bl, br, bt) closely overlaps an existing rect in registered caps or extPool.
+-- Uses a tight 10px vertical band so stacked action bars (~30-44px apart) are never deduplicated against each other.
 local function IsDuplicateRect(bl, br, bt, checkCaps)
   local span = br - bl
   if checkCaps then
     for c = 1, CFG.MAX_BOXES do
       local cap = capPool[c]
-      if cap.seen and abs(cap.top - bt) <= 14 then
+      if cap.seen and abs(cap.top - bt) <= 10 then
         local ov = min(cap.right, br) - max(cap.left, bl)
         local minW = min(cap.right - cap.left, span)
-        if minW > 0 and ov / minW > 0.50 then return true end
+        if minW > 0 and ov / minW > 0.62 then return true end
       end
     end
   end
   for e = 1, S.extCount do
     local ex = extPool[e]
-    if abs(ex.top - bt) <= 14 then
+    if abs(ex.top - bt) <= 10 then
       local ov = min(ex.right, br) - max(ex.left, bl)
       local minW = min(ex.right - ex.left, span)
-      if minW > 0 and ov / minW > 0.50 then return true end
+      if minW > 0 and ov / minW > 0.62 then return true end
     end
   end
   return false
 end
 
 -- Records one discovered external rect into extPool when space permits and it is not a duplicate.
+-- Returns the populated extPool slot on success, or nil and a skip reason ("cap-full" or "dedup").
 local function AddExternalRect(id, bl, br, bb, bt, isChat, frameRef, topPad, unitToken, source, gate, useSel, emBar)
-  if S.extCount >= CFG.MAX_EXT_BOXES then return false end
-  if IsDuplicateRect(bl, br, bt, true) then return false end
+  if S.extCount >= CFG.MAX_EXT_BOXES then return nil, "cap-full" end
+  if IsDuplicateRect(bl, br, bt, true) then return nil, "dedup" end
   S.extCount = S.extCount + 1
   local slot = extPool[S.extCount]
   slot.id = id
@@ -1588,7 +1639,13 @@ local function AddExternalRect(id, bl, br, bb, bt, isChat, frameRef, topPad, uni
   slot.source = source or "fallback"
   slot.useSelection = useSel and true or false
   slot.emActionBar = emBar and true or false
-  return true
+  slot.shape = "flat"
+  slot.domeDrop = 0
+  slot.partKind = nil
+  slot.partFrame = nil
+  slot.clipRef = nil
+  slot.clipSide = nil
+  return slot, nil
 end
 
 -- Returns true when a texture asset value represents a real painted texture or non-transparent color.
@@ -1634,8 +1691,9 @@ local function IsPaintedTexture(tex)
   return hasArt
 end
 
--- Forward declaration for mutually recursive child visual inspection.
+-- Forward declarations for mutually recursive child visual and text inspection.
 local HasVisiblePaintedVisual
+local HasVisibleTextDeep
 
 -- Checks vararg regions returned by frame:GetRegions() without allocating a table.
 local function HasPaintedRegionVararg(...)
@@ -1647,30 +1705,30 @@ local function HasPaintedRegionVararg(...)
   return false
 end
 
--- Checks vararg child frames returned by frame:GetChildren() up to depth 3 without allocating a table.
-local function HasPaintedChildVararg(depth, ...)
+-- Checks vararg child frames returned by frame:GetChildren() up to S.visMaxDepth without allocating a table.
+local function HasPaintedChildVararg(depth, maxD, ...)
   local n = select("#", ...)
   if n > 32 then n = 32 end
   for i = 1, n do
     local child = select(i, ...)
-    if IsVisiblyShown(child) and HasVisiblePaintedVisual(child, depth) then
+    if IsVisiblyShown(child) and HasVisiblePaintedVisual(child, depth, maxD) then
       return true
     end
   end
   return false
 end
 
--- Non-allocating pcall helpers using S.visFrame and S.visDepth.
+-- Non-allocating pcall helpers using S.visFrame, S.visDepth, and S.visMaxDepth.
 local function PollFrameRegions()
   return HasPaintedRegionVararg(S.visFrame:GetRegions())
 end
 local function PollFrameChildren()
-  return HasPaintedChildVararg(S.visDepth, S.visFrame:GetChildren())
+  return HasPaintedChildVararg(S.visDepth, S.visMaxDepth, S.visFrame:GetChildren())
 end
 
 -- Read-only visual check: confirms an external UI frame has a visible painted texture, StatusBar, or Minimap
--- directly or within up to 3 levels of visible child frames (never scans UIParent children).
-HasVisiblePaintedVisual = function(frame, depth)
+-- directly or within up to maxDepth (default 3, up to 5 for unit/quest frames) levels of visible child frames.
+HasVisiblePaintedVisual = function(frame, depth, maxDepth)
   if not IsVisiblyShown(frame) then return false end
   if type(frame.GetObjectType) == "function" then
     local okO, otype = pcall(frame.GetObjectType, frame)
@@ -1681,7 +1739,7 @@ HasVisiblePaintedVisual = function(frame, depth)
       if okB and IsPaintedTexture(sbTex) then return true end
     end
   end
-  local prevF, prevD = S.visFrame, S.visDepth
+  local prevF, prevD, prevM = S.visFrame, S.visDepth, S.visMaxDepth
   if type(frame.GetRegions) == "function" then
     S.visFrame = frame
     local okR, found = pcall(PollFrameRegions)
@@ -1689,13 +1747,95 @@ HasVisiblePaintedVisual = function(frame, depth)
     if okR and found then return true end
   end
   local d = depth or 0
-  if d < 3 and type(frame.GetChildren) == "function" then
+  local lim = maxDepth or 3
+  if d < lim and type(frame.GetChildren) == "function" then
     S.visFrame = frame
     S.visDepth = d + 1
+    S.visMaxDepth = lim
     local okC, found = pcall(PollFrameChildren)
-    S.visFrame, S.visDepth = prevF, prevD
+    S.visFrame, S.visDepth, S.visMaxDepth = prevF, prevD, prevM
     if okC and found then return true end
   end
+  return false
+end
+
+-- Returns true when reg is a visible FontString containing non-empty readable text.
+local function IsVisibleTextRegion(reg)
+  if not IsVisiblyShown(reg) then return false end
+  if type(reg.GetObjectType) == "function" then
+    local okO, otype = pcall(reg.GetObjectType, reg)
+    if not (okO and SafeStr(otype) == "FontString") then return false end
+  else
+    return false
+  end
+  if type(reg.GetText) == "function" then
+    local okT, txt = pcall(reg.GetText, reg)
+    if okT and SafeStr(txt) ~= nil then return true end
+  end
+  return false
+end
+
+-- Checks vararg regions for any visible non-empty FontString without allocating a table.
+local function HasTextRegionVararg(...)
+  local n = select("#", ...)
+  if n > 36 then n = 36 end
+  for i = 1, n do
+    if IsVisibleTextRegion(select(i, ...)) then return true end
+  end
+  return false
+end
+
+-- Checks vararg child frames for any visible non-empty FontString up to maxD levels deep.
+local function HasTextChildVararg(depth, maxD, ...)
+  local n = select("#", ...)
+  if n > 32 then n = 32 end
+  for i = 1, n do
+    local child = select(i, ...)
+    if IsVisiblyShown(child) and HasVisibleTextDeep(child, depth, maxD) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Non-allocating pcall helpers for deep FontString scanning.
+local function PollTextRegions()
+  return HasTextRegionVararg(S.visFrame:GetRegions())
+end
+local function PollTextChildren()
+  return HasTextChildVararg(S.visDepth, S.visMaxDepth, S.visFrame:GetChildren())
+end
+
+-- Read-only deep FontString check up to maxDepth (default 5) child levels for quest trackers.
+HasVisibleTextDeep = function(frame, depth, maxDepth)
+  if not IsVisiblyShown(frame) then return false end
+  local prevF, prevD, prevM = S.visFrame, S.visDepth, S.visMaxDepth
+  if type(frame.GetRegions) == "function" then
+    S.visFrame = frame
+    local okR, found = pcall(PollTextRegions)
+    S.visFrame = prevF
+    if okR and found then return true end
+  end
+  local d = depth or 0
+  local lim = maxDepth or 5
+  if d < lim and type(frame.GetChildren) == "function" then
+    S.visFrame = frame
+    S.visDepth = d + 1
+    S.visMaxDepth = lim
+    local okC, found = pcall(PollTextChildren)
+    S.visFrame, S.visDepth, S.visMaxDepth = prevF, prevD, prevM
+    if okC and found then return true end
+  end
+  return false
+end
+
+-- Returns true when a quest tracker frame has any visible painted visual, Header, tracker module, or FontString up to depth 5.
+local function HasVisibleQuestContent(frame)
+  if not IsVisiblyShown(frame) then return false end
+  if IsVisiblyShown(frame.Header) or IsVisiblyShown(frame.HeaderMenu) then return true end
+  if frame == _G.ObjectiveTrackerFrame and IsVisiblyShown(_G.QuestObjectiveTracker) then return true end
+  if HasVisiblePaintedVisual(frame, 0, 5) then return true end
+  if HasVisibleTextDeep(frame, 0, 5) then return true end
   return false
 end
 
@@ -1770,15 +1910,15 @@ local function IsEditModeOpen()
 end
 
 -- Tries to add a visually verified global named frame (read-only) to extPool.
-local function TryExternalGlobal(name, idPrefix, isChat, unitToken)
+local function TryExternalGlobal(name, idPrefix, isChat, unitToken, maxDepth)
   if S.extCount >= CFG.MAX_EXT_BOXES or IsRadarName(name) then return false end
   if name == "LootFrame" and not SafeHasLoot() then return false end
   local f = _G[name]
   if not IsFrameObj(f) then return false end
   local bl, br, bt, bb = ReadFrameBounds(f, 2, 0, 0.72)
   if not bl then return false end
-  if not HasVisiblePaintedVisual(f, 0) then return false end
-  return AddExternalRect(idPrefix or name, bl, br, bb, bt, isChat, f, 0, unitToken, "fallback", nil, false, false)
+  if not HasVisiblePaintedVisual(f, 0, maxDepth or 3) then return false end
+  return AddExternalRect(idPrefix or name, bl, br, bb, bt, isChat, f, 0, unitToken, "fallback", nil, false, false) ~= nil
 end
 
 -- Computes the outer chat top edge above Edit Mode Selection, outer background/parent, and chat tabs (even when faded).
@@ -1873,10 +2013,15 @@ local function DiscoverChatBox()
   return false
 end
 
--- Resolves an action button's slot number safely via btn.action, ActionButton_CalculateAction, or GetAttribute("action").
+-- Resolves an action button's slot number safely via btn.action, btn:CalculateAction(), ActionButton_CalculateAction, or GetAttribute("action").
 local function ResolveActionSlot(btn)
   local slot = SafeNum(btn.action)
   if slot and slot > 0 then return slot end
+  if type(btn.CalculateAction) == "function" then
+    local okM, calc = pcall(btn.CalculateAction, btn)
+    slot = okM and SafeNum(calc) or nil
+    if slot and slot > 0 then return slot end
+  end
   if type(ActionButton_CalculateAction) == "function" then
     local okC, calc = pcall(ActionButton_CalculateAction, btn)
     slot = okC and SafeNum(calc) or nil
@@ -1890,7 +2035,7 @@ local function ResolveActionSlot(btn)
   return nil
 end
 
--- Returns true when an action, stance, pet, bag, or micro button is visibly occupied (icon texture OR HasAction).
+-- Returns true when an action, stance, pet, bag, or micro button is visibly active (icon texture, HasAction, or painted slot artwork).
 local function IsOccupiedActionButton(btn, iconName, kind)
   if type(btn.GetWidth) == "function" and type(btn.GetHeight) == "function" then
     local okW, w = pcall(btn.GetWidth, btn)
@@ -1901,16 +2046,24 @@ local function IsOccupiedActionButton(btn, iconName, kind)
     if h and (h < 14 or h > 120) then return false end
   end
 
-  local ico = (IsFrameObj(btn.icon) and btn.icon)
-    or (IsFrameObj(btn.Icon) and btn.Icon)
-    or (iconName and _G[iconName])
-  if IsPaintedTexture(ico) then return true end
+  if IsFrameObj(btn.icon) and IsPaintedTexture(btn.icon) then return true end
+  if IsFrameObj(btn.Icon) and IsPaintedTexture(btn.Icon) then return true end
+  if iconName then
+    if IsPaintedTexture(_G[iconName]) then return true end
+  elseif type(btn.GetName) == "function" then
+    local okN, bName = pcall(btn.GetName, btn)
+    bName = okN and SafeStr(bName) or nil
+    if bName and IsPaintedTexture(_G[bName .. "Icon"]) then return true end
+  end
+
+  if IsFrameObj(btn.SlotBackground) and IsPaintedTexture(btn.SlotBackground) then return true end
+  if IsFrameObj(btn.Border) and IsPaintedTexture(btn.Border) then return true end
+  if type(btn.GetNormalTexture) == "function" then
+    local okN, nt = pcall(btn.GetNormalTexture, btn)
+    if okN and IsPaintedTexture(nt) then return true end
+  end
 
   if kind == "chrome" then
-    if type(btn.GetNormalTexture) == "function" then
-      local okN, nt = pcall(btn.GetNormalTexture, btn)
-      if okN and IsPaintedTexture(nt) then return true end
-    end
     return HasVisiblePaintedVisual(btn, 1)
   end
 
@@ -2111,59 +2264,632 @@ local function ReadEditModeRect(sys, preferSelection)
   return bl, br, bb, bt, usedSel
 end
 
--- Resolves an Edit Mode action bar's tight visible button bounds, skipping completely empty hidden bars.
-local function ResolveEditModeActionBar(sys, name)
-  local foundAny, visCount = 0, 0
-  local minB, maxT = 1e9, -1e9
-  local bL, bR, bT = BTN.l, BTN.r, BTN.t
+-- Records one skipped visible Edit Mode system frame and its reason for /gdebug weather diagnostics.
+local function RecordEMSkip(name, idx, reason)
+  if EM.skipCount >= CFG.MAX_EM_SKIP_LOG then return end
+  EM.skipCount = EM.skipCount + 1
+  local slot = EM.SKIPS[EM.skipCount]
+  slot.name = name or EM.SYS_IDS[idx]
+  slot.reason = reason
+end
 
-  local btnArr = type(sys.actionButtons) == "table" and sys.actionButtons or nil
-  local specArr = (not btnArr) and name and EM.BAR_BUTTONS[name] or nil
-  local total = btnArr and #btnArr or (specArr and #specArr or 0)
-  if total > 24 then total = 24 end
+-- Returns cached "<prefix>.portrait" and "<prefix>.bar" IDs without per-tick string allocations.
+local function GetUnitPartIds(prefix)
+  local pid = EM.PORTRAIT_IDS[prefix]
+  local bid = EM.BAR_PART_IDS[prefix]
+  if not pid then
+    pid = prefix .. ".portrait"
+    bid = prefix .. ".bar"
+    EM.PORTRAIT_IDS[prefix] = pid
+    EM.BAR_PART_IDS[prefix] = bid
+  end
+  return pid, bid
+end
 
-  for i = 1, total do
-    local btn, icoName, bKind
-    if btnArr then
-      btn = btnArr[i]
-      bKind = "action"
-    else
-      local sp = specArr[i]
-      btn = _G[sp.name]
-      icoName, bKind = sp.iconName, sp.kind
+-- Returns cached multi-row bar ID ("<boxId>" for row 1, "<boxId>.<row>" for subsequent rows).
+local function GetBarSubId(boxId, rowIdx)
+  if rowIdx <= 1 then return boxId end
+  local bucket = EM.BAR_ROW_SUB[boxId]
+  if not bucket then
+    bucket = {}
+    EM.BAR_ROW_SUB[boxId] = bucket
+  end
+  local id = bucket[rowIdx]
+  if not id then
+    id = boxId .. "." .. rowIdx
+    bucket[rowIdx] = id
+  end
+  return id
+end
+
+-- Validates a candidate portrait region/frame against unit frame bounds and circular portrait proportions.
+local function ReadPortraitRect(obj, uL, uR, uB, uT, strictScan)
+  if not IsFrameObj(obj) or obj == S.scanExclude or not IsVisiblyShown(obj) then return nil end
+  local pl, pr, pb, pt = ReadRectRaw(obj)
+  if not pl then return nil end
+  local pw, ph = pr - pl, pt - pb
+  local minD = strictScan and 36 or 28
+  local maxD = strictScan and 86 or 96
+  if pw < minD or pw > maxD or ph < minD or ph > maxD then return nil end
+  local aspect = pw / ph
+  if strictScan then
+    if aspect < 0.78 or aspect > 1.28 then return nil end
+  else
+    if aspect < 0.72 or aspect > 1.38 then return nil end
+  end
+  local uW = uR - uL
+  if uW > 0 and pw >= uW * (strictScan and 0.60 or 0.65) then return nil end
+  if pl < uL - 28 or pr > uR + 28 or pb < uB - 28 or pt > uT + 28 then return nil end
+  return pl, pr, pb, pt
+end
+
+-- Scores a scanned square portrait candidate (higher score prefers expected side and typical ~52-68px portrait size).
+local function ConsiderPortraitCandidate(obj, isRegion)
+  if isRegion then
+    if not IsPaintedTexture(obj) then return end
+  else
+    if not HasVisiblePaintedVisual(obj, 0, 1) then return end
+  end
+  local pl, pr, pb, pt = ReadPortraitRect(obj, S.scanUL, S.scanUR, S.scanUB, S.scanUT, true)
+  if not pl then return end
+  local pw, ph = pr - pl, pt - pb
+  local aspectPen = abs(1.0 - (pw / ph)) * 30
+  local uMid = (S.scanUL + S.scanUR) * 0.5
+  local pMid = (pl + pr) * 0.5
+  local sideBonus = 0
+  if S.scanUnit == "player" then
+    sideBonus = (pMid <= uMid) and 25 or -10
+  else
+    sideBonus = (pMid >= uMid) and 25 or -10
+  end
+  local score = min(pw, ph) + sideBonus - aspectPen
+  if score > S.scanBestScore then
+    S.scanBestScore = score
+    S.scanBest = obj
+  end
+end
+
+-- Forward declaration for recursive portrait child scanner.
+local ScanPortraitChildren
+
+-- Inspects vararg regions of a unit frame for a circular portrait texture without allocating a table.
+local function ScanPortraitRegionsVararg(...)
+  local n = select("#", ...)
+  if n > 36 then n = 36 end
+  for i = 1, n do
+    ConsiderPortraitCandidate(select(i, ...), true)
+  end
+end
+
+-- Inspects vararg child frames of a unit frame for a circular portrait frame or texture up to S.scanMaxDepth.
+local function ScanPortraitChildrenVararg(depth, ...)
+  local n = select("#", ...)
+  if n > 32 then n = 32 end
+  for i = 1, n do
+    local ch = select(i, ...)
+    if IsFrameObj(ch) and ch ~= S.scanExclude and IsVisiblyShown(ch) then
+      ConsiderPortraitCandidate(ch, false)
+      ScanPortraitChildren(ch, depth)
     end
-    if IsFrameObj(btn) then
-      foundAny = foundAny + 1
-      local bl, br, bt, bb = ReadFrameBounds(btn, 0, 0, 0.25)
-      if bl and (IsOccupiedActionButton(btn, icoName, bKind) or HasVisiblePaintedVisual(btn, 1)) then
-        visCount = visCount + 1
-        bL[visCount] = bl
-        bR[visCount] = br
-        bT[visCount] = bt
-        if bb < minB then minB = bb end
-        if bt > maxT then maxT = bt end
+  end
+end
+
+-- Non-allocating pcall wrappers for portrait region/child traversal.
+local function PollPortraitRegions()
+  ScanPortraitRegionsVararg(S.scanFrame:GetRegions())
+end
+local function PollPortraitChildren()
+  ScanPortraitChildrenVararg(S.scanDepth, S.scanFrame:GetChildren())
+end
+
+-- Recursively scans visible children and regions of frame up to S.scanMaxDepth for a square portrait region.
+ScanPortraitChildren = function(frame, depth)
+  local prevF, prevD = S.scanFrame, S.scanDepth
+  if type(frame.GetRegions) == "function" then
+    S.scanFrame = frame
+    pcall(PollPortraitRegions)
+    S.scanFrame = prevF
+  end
+  if depth < S.scanMaxDepth and type(frame.GetChildren) == "function" then
+    S.scanFrame = frame
+    S.scanDepth = depth + 1
+    pcall(PollPortraitChildren)
+    S.scanFrame, S.scanDepth = prevF, prevD
+  end
+end
+
+-- Locates the visible circular portrait object on PlayerFrame, TargetFrame, or FocusFrame (Retail/Forever/Classic/Flare).
+local function FindUnitPortrait(frame, unitToken, uL, uR, uB, uT)
+  S.scanExclude = IsFrameObj(frame.Selection) and frame.Selection or nil
+  local pfc = IsFrameObj(frame.PlayerFrameContainer) and frame.PlayerFrameContainer or nil
+  if pfc then
+    if ReadPortraitRect(pfc.PlayerPortrait, uL, uR, uB, uT, false) then return pfc.PlayerPortrait end
+    if ReadPortraitRect(pfc.Portrait, uL, uR, uB, uT, false) then return pfc.Portrait end
+  end
+  local tfc = IsFrameObj(frame.TargetFrameContainer) and frame.TargetFrameContainer or nil
+  if tfc then
+    if ReadPortraitRect(tfc.Portrait, uL, uR, uB, uT, false) then return tfc.Portrait end
+  end
+  local pc = IsFrameObj(frame.PortraitContainer) and frame.PortraitContainer or nil
+  if pc then
+    if ReadPortraitRect(pc.Portrait, uL, uR, uB, uT, false) then return pc.Portrait end
+    if ReadPortraitRect(pc.portrait, uL, uR, uB, uT, false) then return pc.portrait end
+  end
+  local pf = IsFrameObj(frame.PortraitFrame) and frame.PortraitFrame or nil
+  if pf then
+    if ReadPortraitRect(pf.Portrait, uL, uR, uB, uT, false) then return pf.Portrait end
+    if ReadPortraitRect(pf.portrait, uL, uR, uB, uT, false) then return pf.portrait end
+    if ReadPortraitRect(pf, uL, uR, uB, uT, false) then return pf end
+  end
+  if ReadPortraitRect(frame.Portrait, uL, uR, uB, uT, false) then return frame.Portrait end
+  if ReadPortraitRect(frame.portrait, uL, uR, uB, uT, false) then return frame.portrait end
+
+  if unitToken == "player" then
+    if ReadPortraitRect(_G.PlayerPortrait, uL, uR, uB, uT, false) then return _G.PlayerPortrait end
+    if ReadPortraitRect(_G.PlayerFramePortrait, uL, uR, uB, uT, false) then return _G.PlayerFramePortrait end
+  elseif unitToken == "target" then
+    if ReadPortraitRect(_G.TargetFramePortrait, uL, uR, uB, uT, false) then return _G.TargetFramePortrait end
+  elseif unitToken == "focus" then
+    if ReadPortraitRect(_G.FocusFramePortrait, uL, uR, uB, uT, false) then return _G.FocusFramePortrait end
+  end
+
+  S.scanUL, S.scanUR, S.scanUB, S.scanUT = uL, uR, uB, uT
+  S.scanUnit = unitToken
+  S.scanBest = nil
+  S.scanBestScore = -1e9
+  S.scanMaxDepth = 4
+  ScanPortraitChildren(frame, 0)
+  return S.scanBest
+end
+
+-- Validates a candidate rectangular health/name bar region against unit bounds and portrait non-overlap.
+local function ReadUnitBarRect(obj, uL, uR, uB, uT, pL, pR)
+  if not IsFrameObj(obj) or obj == S.scanExclude or not IsVisiblyShown(obj) then return nil end
+  local bl, br, bb, bt = ReadRectRaw(obj)
+  if not bl then return nil end
+  local bw, bh = br - bl, bt - bb
+  if bw < 56 or bh < 8 or bh > 96 or bw <= bh * 1.15 then return nil end
+  if bl < uL - 24 or br > uR + 24 or bb < uB - 24 or bt > uT + 24 then return nil end
+  if pL and pR then
+    local pMid = (pL + pR) * 0.5
+    local uMid = (uL + uR) * 0.5
+    local clipL, clipR = bl, br
+    if pMid <= uMid then
+      if pR + 1 > clipL then clipL = pR + 1 end
+    else
+      if pL - 1 < clipR then clipR = pL - 1 end
+    end
+    if (clipR - clipL) < 36 then return nil end
+  end
+  return bl, br, bb, bt
+end
+
+-- Forward declaration for recursive unit health-bar child scanner.
+local ScanUnitBarChildren
+
+-- Evaluates a child frame as a horizontal unit health-bar candidate (prefers StatusBars and topmost wide bars).
+local function ConsiderUnitBarCandidate(ch)
+  local bl, br, bb, bt = ReadUnitBarRect(ch, S.scanUL, S.scanUR, S.scanUB, S.scanUT, S.scanPL, S.scanPR)
+  if not bl then return end
+  local isStatus = false
+  if type(ch.GetObjectType) == "function" then
+    local okO, otype = pcall(ch.GetObjectType, ch)
+    if okO and SafeStr(otype) == "StatusBar" then isStatus = true end
+  end
+  if not isStatus and not HasVisiblePaintedVisual(ch, 0, 1) then return end
+  local bw = br - bl
+  local score = (isStatus and 80 or 0) + bw + (bt - S.scanUB) * 1.6
+  if score > S.scanBestScore then
+    S.scanBestScore = score
+    S.scanBest = ch
+  end
+end
+
+-- Inspects vararg child frames of a unit frame up to depth 5 for a horizontal health/name bar.
+local function ScanUnitBarChildrenVararg(depth, ...)
+  local n = select("#", ...)
+  if n > 32 then n = 32 end
+  for i = 1, n do
+    local ch = select(i, ...)
+    if IsFrameObj(ch) and ch ~= S.scanExclude and IsVisiblyShown(ch) then
+      ConsiderUnitBarCandidate(ch)
+      if depth < S.scanMaxDepth then
+        ScanUnitBarChildren(ch, depth)
+      end
+    end
+  end
+end
+
+-- Non-allocating pcall wrapper for unit health-bar child traversal.
+local function PollUnitBarChildren()
+  ScanUnitBarChildrenVararg(S.scanDepth, S.scanFrame:GetChildren())
+end
+
+-- Recursively scans visible child frames up to depth 5 for a wide horizontal unit bar.
+ScanUnitBarChildren = function(frame, depth)
+  if type(frame.GetChildren) ~= "function" then return end
+  local prevF, prevD = S.scanFrame, S.scanDepth
+  S.scanFrame = frame
+  S.scanDepth = depth + 1
+  pcall(PollUnitBarChildren)
+  S.scanFrame, S.scanDepth = prevF, prevD
+end
+
+-- Locates the visible rectangular health/name bar container on PlayerFrame, TargetFrame, or FocusFrame.
+local function FindUnitHealthBar(frame, unitToken, uL, uR, uB, uT, pL, pR)
+  S.scanExclude = IsFrameObj(frame.Selection) and frame.Selection or nil
+  local pMain = IsFrameObj(frame.PlayerFrameContent) and IsFrameObj(frame.PlayerFrameContent.PlayerFrameContentMain)
+    and frame.PlayerFrameContent.PlayerFrameContentMain or nil
+  if pMain then
+    local hc = IsFrameObj(pMain.HealthBarsContainer) and pMain.HealthBarsContainer or nil
+    if hc then
+      if ReadUnitBarRect(hc.HealthBar, uL, uR, uB, uT, pL, pR) then return hc.HealthBar end
+      if ReadUnitBarRect(hc, uL, uR, uB, uT, pL, pR) then return hc end
+    end
+    if ReadUnitBarRect(pMain.HealthBar, uL, uR, uB, uT, pL, pR) then return pMain.HealthBar end
+    if ReadUnitBarRect(pMain.HealthBarArea, uL, uR, uB, uT, pL, pR) then return pMain.HealthBarArea end
+  end
+
+  local tMain = IsFrameObj(frame.TargetFrameContent) and IsFrameObj(frame.TargetFrameContent.TargetFrameContentMain)
+    and frame.TargetFrameContent.TargetFrameContentMain or nil
+  if tMain then
+    local hc = IsFrameObj(tMain.HealthBarsContainer) and tMain.HealthBarsContainer or nil
+    if hc then
+      if ReadUnitBarRect(hc.HealthBar, uL, uR, uB, uT, pL, pR) then return hc.HealthBar end
+      if ReadUnitBarRect(hc, uL, uR, uB, uT, pL, pR) then return hc end
+    end
+    if ReadUnitBarRect(tMain.HealthBar, uL, uR, uB, uT, pL, pR) then return tMain.HealthBar end
+    if ReadUnitBarRect(tMain.HealthBarArea, uL, uR, uB, uT, pL, pR) then return tMain.HealthBarArea end
+  end
+
+  if ReadUnitBarRect(frame.HealthBarsContainer, uL, uR, uB, uT, pL, pR) then return frame.HealthBarsContainer end
+  if ReadUnitBarRect(frame.HealthBar, uL, uR, uB, uT, pL, pR) then return frame.HealthBar end
+  if ReadUnitBarRect(frame.healthbar, uL, uR, uB, uT, pL, pR) then return frame.healthbar end
+  if ReadUnitBarRect(frame.Health, uL, uR, uB, uT, pL, pR) then return frame.Health end
+
+  if unitToken == "player" then
+    if ReadUnitBarRect(_G.PlayerFrameHealthBar, uL, uR, uB, uT, pL, pR) then return _G.PlayerFrameHealthBar end
+  elseif unitToken == "target" then
+    if ReadUnitBarRect(_G.TargetFrameHealthBar, uL, uR, uB, uT, pL, pR) then return _G.TargetFrameHealthBar end
+  elseif unitToken == "focus" then
+    if ReadUnitBarRect(_G.FocusFrameHealthBar, uL, uR, uB, uT, pL, pR) then return _G.FocusFrameHealthBar end
+  end
+
+  S.scanUL, S.scanUR, S.scanUB, S.scanUT = uL, uR, uB, uT
+  S.scanPL, S.scanPR = pL, pR
+  S.scanBest = nil
+  S.scanBestScore = -1e9
+  S.scanMaxDepth = 5
+  ScanUnitBarChildren(frame, 0)
+  return S.scanBest
+end
+
+-- Computes optional vertical topPad when a visible painted Classic name bar sits directly above a unit health bar.
+local function UnitNameBarTopPad(frame, unitToken, bL, bR, bT)
+  local cand
+  if unitToken == "target" then
+    local tMain = IsFrameObj(frame.TargetFrameContent) and IsFrameObj(frame.TargetFrameContent.TargetFrameContentMain)
+      and frame.TargetFrameContent.TargetFrameContentMain or nil
+    cand = (tMain and IsFrameObj(tMain.ReputationColor) and tMain.ReputationColor) or _G.TargetFrameNameBackground
+  elseif unitToken == "focus" then
+    cand = _G.FocusFrameNameBackground
+  end
+  if not (IsFrameObj(cand) and IsPaintedTexture(cand)) then return 0 end
+  local nl, nr, _, nt = ReadRectRaw(cand)
+  if nl and nr >= bL - 12 and nl <= bR + 12 and nt > bT + 2 and (nt - bT) <= 24 then
+    return nt - bT
+  end
+  return 0
+end
+
+-- Splits a visible PlayerFrame, TargetFrame, or FocusFrame into two tightly fitted boxes:
+-- "<prefix>.portrait" (curved dome over the circular portrait) and "<prefix>.bar" (flat clipped health/name bar).
+-- Returns true when both parts were registered, or false so the caller falls back to the single main frame rect.
+local function DiscoverUnitFrameParts(frame, keyPrefix, unitToken, source, gate)
+  if unitToken ~= "player" and unitToken ~= "target" and unitToken ~= "focus" then return false end
+  if S.extCount > CFG.MAX_EXT_BOXES - 2 then return false end
+  local uL, uR, uB, uT = ReadEditModeRect(frame, false)
+  if not uL then
+    local fL, fR, fT, fB = ReadFrameBounds(frame, 0, 0, 0.72)
+    if not fL then return false end
+    uL, uR, uB, uT = fL, fR, fB, fT
+  end
+
+  local portraitObj = FindUnitPortrait(frame, unitToken, uL, uR, uB, uT)
+  if not portraitObj then return false end
+  local pL, pR, pB, pT = ReadRectRaw(portraitObj)
+  if not pL then return false end
+
+  local barObj = FindUnitHealthBar(frame, unitToken, uL, uR, uB, uT, pL, pR)
+  local bL, bR, bB, bT
+  if barObj then
+    bL, bR, bB, bT = ReadRectRaw(barObj)
+  else
+    -- Synthesize flat bar side from the unit frame itself when only the portrait is a separate child.
+    local pMid = (pL + pR) * 0.5
+    local uMid = (uL + uR) * 0.5
+    if (pMid <= uMid and (uR - pR) >= 48) or (pMid > uMid and (pL - uL) >= 48) then
+      barObj = frame
+      bL, bR, bB, bT = uL, uR, uB, uT
+    end
+  end
+  if not (barObj and bL) then return false end
+
+  local pW = pR - pL
+  local pInset = Clamp(pW * 0.12, 3, 12)
+  local domeDrop = Clamp(pW * 0.35, 8, 16)
+  local portL, portR = pL + pInset, pR - pInset
+  if (portR - portL) < 18 then return false end
+
+  local pMidX = (pL + pR) * 0.5
+  local refMidX = (barObj == frame) and ((uL + uR) * 0.5) or ((bL + bR) * 0.5)
+  local clipSide, barL, barR
+  if pMidX <= refMidX then
+    clipSide = "left"
+    barL = max(bL, pR + 1)
+    barR = bR - 2
+  else
+    clipSide = "right"
+    barL = bL + 2
+    barR = min(bR, pL - 1)
+  end
+  if (barR - barL) < 28 then return false end
+
+  local barPad = (barObj ~= frame) and UnitNameBarTopPad(frame, unitToken, barL, barR, bT) or 0
+  local portId, barId = GetUnitPartIds(keyPrefix)
+  local pSlot = AddExternalRect(portId, portL, portR, pB, pT, false, frame, 0, unitToken, source, gate, false, false)
+  if not pSlot then return false end
+  pSlot.shape = "dome"
+  pSlot.domeDrop = domeDrop
+  pSlot.partKind = "unit_portrait"
+  pSlot.partFrame = portraitObj
+
+  local bSlot = AddExternalRect(barId, barL, barR, bB, bT + barPad, false, frame, barPad, unitToken, source, gate, false, false)
+  if not bSlot then
+    -- Roll back portrait slot if bar failed deduplication so we fall back cleanly.
+    S.extCount = S.extCount - 1
+    return false
+  end
+  bSlot.shape = "flat"
+  bSlot.domeDrop = 0
+  bSlot.partKind = "unit_bar"
+  bSlot.partFrame = barObj
+  bSlot.clipRef = portraitObj
+  bSlot.clipSide = clipSide
+  return true
+end
+
+-- Resolves a quest tracker's visible bounds, anchoring cleanly to its visible Header top when aligned.
+local function ResolveQuestTrackerBounds(frame, preferSelection)
+  local bl, br, bb, bt, usedSel = ReadEditModeRect(frame, preferSelection)
+  if not bl then
+    local fL, fR, fT, fB = ReadFrameBounds(frame, 2, 0, 0.72)
+    if not fL then return nil end
+    bl, br, bb, bt, usedSel = fL, fR, fB, fT, false
+  end
+
+  local headerObj
+  local hCand1 = IsFrameObj(frame.Header) and frame.Header or nil
+  local hCand2 = IsFrameObj(frame.HeaderMenu) and frame.HeaderMenu or nil
+  local qot = (frame == _G.ObjectiveTrackerFrame and IsFrameObj(_G.QuestObjectiveTracker)) and _G.QuestObjectiveTracker or nil
+  local hCand3 = (qot and IsFrameObj(qot.Header)) and qot.Header or nil
+  for idx = 1, 3 do
+    local cand = idx == 1 and hCand1 or (idx == 2 and hCand2 or hCand3)
+    if cand and IsVisiblyShown(cand) then
+      local hl, hr, hb, ht = ReadRectRaw(cand)
+      if hl and hr >= bl - 32 and hl <= br + 32 and abs(ht - bt) <= 48 then
+        headerObj = cand
+        if ht >= bt - 12 then bt = ht end
+        if hb < bb then bb = hb end
+        break
       end
     end
   end
 
-  if foundAny > 0 then
-    if visCount == 0 then return nil end
-    local topL, topR = 1e9, -1e9
-    for i = 1, visCount do
-      if abs(bT[i] - maxT) <= 10 then
-        if bL[i] < topL then topL = bL[i] end
-        if bR[i] > topR then topR = bR[i] end
+  -- Expand bottom if the outer tracker anchor frame itself has collapsed height while child blocks extend downward.
+  if (bt - bb) <= 24 then
+    local b1 = IsFrameObj(frame.BlocksFrame) and frame.BlocksFrame or nil
+    local b2 = IsFrameObj(frame.ContentsFrame) and frame.ContentsFrame or nil
+    for idx = 1, 3 do
+      local blk = idx == 1 and b1 or (idx == 2 and b2 or qot)
+      if blk and IsVisiblyShown(blk) then
+        local _, _, cb = ReadRectRaw(blk)
+        if cb and cb < bb then bb = cb end
       end
     end
-    if topR - topL < 18 then return nil end
-    return topL, topR, minB, maxT
+  end
+
+  if (br - bl) < 40 then return nil end
+  if (bt - bb) <= 24 and not (headerObj and (bt - bb) >= 18) then return nil end
+  return bl, br, bb, bt, usedSel, headerObj
+end
+
+-- Tries to add a fallback quest tracker global frame verifying up to 5 child levels of visuals, headers, or text.
+local function TryExternalQuest(name)
+  if S.extCount >= CFG.MAX_EXT_BOXES or IsRadarName(name) then return false end
+  local f = _G[name]
+  if not (IsFrameObj(f) and IsVisiblyShown(f)) then return false end
+  if not HasVisibleQuestContent(f) then return false end
+  local bl, br, bb, bt, usedSel, headerObj = ResolveQuestTrackerBounds(f, false)
+  if not bl then return false end
+  local slot = AddExternalRect("ext.quest", bl, br, bb, bt, false, f, 0, nil, "fallback", nil, usedSel, false)
+  if not slot then return false end
+  slot.partKind = "quest"
+  slot.partFrame = headerObj
+  return true
+end
+
+-- Adds one candidate action button to the BTN scratch buffer if visible, active, and not already collected.
+local function CollectActionBarButton(btn, icoName, bKind, requireBtnSize)
+  if not IsFrameObj(btn) or btn == S.scanExclude then return end
+  S.scanBtnFound = S.scanBtnFound + 1
+  local bl, br, bt, bb = ReadFrameBounds(btn, 0, 0, 0.25)
+  if not bl then return end
+  if requireBtnSize then
+    local bw, bh = br - bl, bt - bb
+    if bw < 20 or bw > 64 or bh < 20 or bh > 64 then return end
+  end
+  if not IsOccupiedActionButton(btn, icoName, bKind) then return end
+  local bL, bR, bB, bT, bW, bIdx = BTN.l, BTN.r, BTN.b, BTN.t, BTN.w, BTN.idx
+  local n = S.scanBtnVis
+  if n >= CFG.MAX_COLLECT_BTNS then return end
+  for j = 1, n do
+    if abs(bL[j] - bl) <= 4 and abs(bT[j] - bt) <= 4 then return end
+  end
+  n = n + 1
+  bL[n], bR[n], bB[n], bT[n], bW[n], bIdx[n] = bl, br, bb, bt, br - bl, n
+  S.scanBtnVis = n
+end
+
+-- Scans vararg children of an Edit Mode action bar container for visible active button frames (20..64px).
+local function CollectBarChildrenVararg(...)
+  local n = select("#", ...)
+  if n > 32 then n = 32 end
+  for i = 1, n do
+    local ch = select(i, ...)
+    if IsFrameObj(ch) and ch ~= S.scanExclude then
+      if IsVisiblyShown(ch) then
+        local bl, br, bt, bb = ReadFrameBounds(ch, 0, 0, 0.25)
+        if bl then
+          local bw, bh = br - bl, bt - bb
+          if bw >= 20 and bw <= 64 and bh >= 20 and bh <= 64 then
+            CollectActionBarButton(ch, nil, "action", true)
+          end
+        end
+      elseif type(ch.GetWidth) == "function" and type(ch.GetHeight) == "function" then
+        local okW, bw = pcall(ch.GetWidth, ch)
+        local okH, bh = pcall(ch.GetHeight, ch)
+        bw = okW and SafeNum(bw) or nil
+        bh = okH and SafeNum(bh) or nil
+        if bw and bh and bw >= 20 and bw <= 64 and bh >= 20 and bh <= 64 then
+          S.scanBtnFound = S.scanBtnFound + 1
+        end
+      end
+    end
+  end
+end
+
+-- Non-allocating pcall wrapper to inspect sys:GetChildren() for Edit Mode action bar buttons.
+local function PollBarChildren()
+  CollectBarChildrenVararg(S.scanFrame:GetChildren())
+end
+
+-- Discovers and clusters every visible row of buttons on an Edit Mode action bar (checking actionButtons, GetChildren, and globals).
+-- Returns true on success, or false and a skip reason ("no-buttons", "small", "dedup", "cap-full").
+local function DiscoverEditModeActionBar(sys, name, boxId, gate)
+  S.scanBtnFound = 0
+  S.scanBtnVis = 0
+  S.scanExclude = IsFrameObj(sys.Selection) and sys.Selection or nil
+
+  -- 1. Retail/Forever Edit Mode sys.actionButtons array (when non-empty).
+  local btnArr = type(sys.actionButtons) == "table" and sys.actionButtons or nil
+  if btnArr and #btnArr > 0 then
+    local total = #btnArr
+    if total > 24 then total = 24 end
+    for i = 1, total do
+      CollectActionBarButton(btnArr[i], nil, "action", false)
+    end
+  end
+
+  -- 2. Direct visible button children of sys (20..64px wide/tall).
+  if type(sys.GetChildren) == "function" then
+    local prevF = S.scanFrame
+    S.scanFrame = sys
+    pcall(PollBarChildren)
+    S.scanFrame = prevF
+  end
+
+  -- 3. Standard global button names for this action bar (ActionButton1..12, MultiBarBottomLeftButton1..12, etc.).
+  local specArr = name and EM.BAR_BUTTONS[name] or nil
+  if specArr then
+    for i = 1, #specArr do
+      local sp = specArr[i]
+      CollectActionBarButton(_G[sp.name], sp.iconName, sp.kind, false)
+    end
+  end
+
+  local n = S.scanBtnVis
+  if n > 0 then
+    local bL, bR, bB, bT, bW, bIdx = BTN.l, BTN.r, BTN.b, BTN.t, BTN.w, BTN.idx
+    for i = 2, n do
+      local key = bIdx[i]
+      local keyT = bT[key]
+      local j = i - 1
+      while j >= 1 and bT[bIdx[j]] < keyT do
+        bIdx[j + 1] = bIdx[j]
+        j = j - 1
+      end
+      bIdx[j + 1] = key
+    end
+
+    local rowNum, added, lastReason = 0, 0, "small"
+    local pos = 1
+    while pos <= n do
+      local bandEnd = pos
+      local bandT = bT[bIdx[pos]]
+      while bandEnd < n and abs(bT[bIdx[bandEnd + 1]] - bandT) <= 10 do
+        bandEnd = bandEnd + 1
+      end
+
+      for i = pos + 1, bandEnd do
+        local key = bIdx[i]
+        local keyL = bL[key]
+        local j = i - 1
+        while j >= pos and bL[bIdx[j]] > keyL do
+          bIdx[j + 1] = bIdx[j]
+          j = j - 1
+        end
+        bIdx[j + 1] = key
+      end
+
+      local first = bIdx[pos]
+      local runL, runR, runB, runT = bL[first], bR[first], bB[first], bT[first]
+      local runW, runCount = bW[first], 1
+
+      for i = pos + 1, bandEnd do
+        local k = bIdx[i]
+        local avgW = runW / runCount
+        local maxGap = max(18, avgW * 0.75)
+        if bL[k] - runR <= maxGap then
+          if bR[k] > runR then runR = bR[k] end
+          if bB[k] < runB then runB = bB[k] end
+          if bT[k] > runT then runT = bT[k] end
+          runW = runW + bW[k]
+          runCount = runCount + 1
+        else
+          if (runR - runL) >= 20 then
+            rowNum = rowNum + 1
+            local slot, rsn = AddExternalRect(GetBarSubId(boxId, rowNum), runL, runR, runB, runT, false, sys, 0, nil, "editmode", gate, false, true)
+            if slot then added = added + 1 else lastReason = rsn or lastReason end
+          end
+          runL, runR, runB, runT = bL[k], bR[k], bB[k], bT[k]
+          runW, runCount = bW[k], 1
+        end
+      end
+
+      if (runR - runL) >= 20 then
+        rowNum = rowNum + 1
+        local slot, rsn = AddExternalRect(GetBarSubId(boxId, rowNum), runL, runR, runB, runT, false, sys, 0, nil, "editmode", gate, false, true)
+        if slot then added = added + 1 else lastReason = rsn or lastReason end
+      end
+
+      pos = bandEnd + 1
+    end
+    if added > 0 then return true, nil end
+    return false, lastReason
+  end
+
+  if S.scanBtnFound > 0 then
+    return false, "no-buttons"
   end
 
   local bl, br, bb, bt = ReadEditModeRect(sys, true)
   if bl and (br - bl) >= 28 and (bt - bb) >= 16 then
-    return bl, br, bb, bt
+    local slot, rsn = AddExternalRect(boxId, bl, br, bb, bt, false, sys, 0, nil, "editmode", gate, false, true)
+    if slot then return true, nil end
+    return false, rsn or "dedup"
   end
-  return nil
+  return false, "small"
 end
 
 -- Non-allocating helper to read EditModeManagerFrame.registeredSystemFrames safely under pcall.
@@ -2172,6 +2898,7 @@ local function ReadRegisteredSystemFrames(mgr)
 end
 
 -- Discovers real WoW Forever 16001 HUD Edit Mode bounding boxes from EditModeManagerFrame.registeredSystemFrames (read-only).
+-- Records compact skip diagnostics for every visible skipped Edit Mode frame so /gdebug weather reports exact causes.
 local function DiscoverEditModeBoxes()
   local mgr = _G.EditModeManagerFrame
   if not IsFrameObj(mgr) then return end
@@ -2179,48 +2906,88 @@ local function DiscoverEditModeBoxes()
   if not (okF and type(frames) == "table") then return end
 
   local n = #frames
-  if n > 48 then n = 48 end
+  if n > CFG.MAX_EM_SCAN then n = CFG.MAX_EM_SCAN end
   for i = 1, n do
-    if S.extCount >= CFG.MAX_EXT_BOXES then break end
     local sys = frames[i]
-    if IsFrameObj(sys) and IsVisiblyShown(sys) and not IsRegisteredGrandFrame(sys) then
+    if IsFrameObj(sys) and IsVisiblyShown(sys) then
       local name
       if type(sys.GetName) == "function" then
         local okN, raw = pcall(sys.GetName, sys)
         name = okN and SafeStr(raw) or nil
       end
-      local spec = ClassifyEditModeFrame(sys, name)
-      if spec and PassesGate(spec.gate, spec.unit) then
-        local boxId = name or EM.SYS_IDS[i]
-        local kind = spec.kind
-        if kind == "chat" then
-          local bl, br, bt, bb = ReadFrameBounds(sys, 2, 0, 0.72)
-          if bl then
-            local outerTop = LiftChatTopAboveTabs(bl, br, bt, sys)
-            if AddExternalRect(boxId, bl, br, bb, outerTop, true, sys, outerTop - bt, nil, "editmode", spec.gate, false, false) then
-              EM.FOUND.chat = true
-            end
-          end
-        elseif kind == "bar" then
-          local bl, br, bb, bt = ResolveEditModeActionBar(sys, name)
-          if bl then
-            AddExternalRect(boxId, bl, br, bb, bt, false, sys, 0, nil, "editmode", spec.gate, false, true)
-          end
+      if IsRegisteredGrandFrame(sys) then
+        RecordEMSkip(name, i, "dedup")
+      elseif S.extCount >= CFG.MAX_EXT_BOXES then
+        RecordEMSkip(name, i, "cap-full")
+      else
+        local spec = ClassifyEditModeFrame(sys, name)
+        if not spec then
+          RecordEMSkip(name, i, "excluded")
+        elseif not PassesGate(spec.gate, spec.unit) then
+          RecordEMSkip(name, i, "no-unit")
         else
-          local bl, br, bb, bt, usedSel = ReadEditModeRect(sys, true)
-          if bl then
-            local h = bt - bb
-            local okSize = true
-            if (kind == "quest" or kind == "meter") and (h <= 24 or (br - bl) < 40) then
-              okSize = false
+          local boxId = name or EM.SYS_IDS[i]
+          local kind = spec.kind
+          if kind == "chat" then
+            local bl, br, bt, bb = ReadFrameBounds(sys, 2, 0, 0.72)
+            if bl then
+              local outerTop = LiftChatTopAboveTabs(bl, br, bt, sys)
+              local slot, rsn = AddExternalRect(boxId, bl, br, bb, outerTop, true, sys, outerTop - bt, nil, "editmode", spec.gate, false, false)
+              if slot then EM.FOUND.chat = true else RecordEMSkip(name, i, rsn or "dedup") end
+            else
+              RecordEMSkip(name, i, "small")
             end
-            if okSize then
-              if AddExternalRect(boxId, bl, br, bb, bt, false, sys, 0, spec.unit, "editmode", spec.gate, usedSel, false) then
-                if kind == "minimap" then EM.FOUND.minimap = true
-                elseif kind == "quest" then EM.FOUND.quest = true
-                elseif spec.unit and unitFound[spec.unit] ~= nil then unitFound[spec.unit] = true
+          elseif kind == "bar" then
+            local okBar, rsn = DiscoverEditModeActionBar(sys, name, boxId, spec.gate)
+            if not okBar then RecordEMSkip(name, i, rsn or "no-buttons") end
+          elseif kind == "quest" then
+            local bl, br, bb, bt, usedSel, headerObj = ResolveQuestTrackerBounds(sys, true)
+            if not bl then
+              RecordEMSkip(name, i, HasVisibleQuestContent(sys) and "small" or "no-visual")
+            else
+              local slot, rsn = AddExternalRect(boxId, bl, br, bb, bt, false, sys, 0, nil, "editmode", spec.gate, usedSel, false)
+              if slot then
+                slot.partKind = "quest"
+                slot.partFrame = headerObj
+                EM.FOUND.quest = true
+              else
+                RecordEMSkip(name, i, rsn or "dedup")
+              end
+            end
+          elseif kind == "unit" and (spec.unit == "player" or spec.unit == "target" or spec.unit == "focus") then
+            if DiscoverUnitFrameParts(sys, boxId, spec.unit, "editmode", spec.gate) then
+              unitFound[spec.unit] = true
+            else
+              local bl, br, bb, bt, usedSel = ReadEditModeRect(sys, true)
+              if bl then
+                local slot, rsn = AddExternalRect(boxId, bl, br, bb, bt, false, sys, 0, spec.unit, "editmode", spec.gate, usedSel, false)
+                if slot then
+                  unitFound[spec.unit] = true
+                else
+                  RecordEMSkip(name, i, rsn or "dedup")
+                end
+              else
+                RecordEMSkip(name, i, "small")
+              end
+            end
+          else
+            local bl, br, bb, bt, usedSel = ReadEditModeRect(sys, true)
+            if bl then
+              local h = bt - bb
+              if kind == "meter" and (h <= 24 or (br - bl) < 40) then
+                RecordEMSkip(name, i, "small")
+              else
+                local slot, rsn = AddExternalRect(boxId, bl, br, bb, bt, false, sys, 0, spec.unit, "editmode", spec.gate, usedSel, false)
+                if slot then
+                  if kind == "minimap" then EM.FOUND.minimap = true
+                  elseif spec.unit and unitFound[spec.unit] ~= nil then unitFound[spec.unit] = true
+                  end
+                else
+                  RecordEMSkip(name, i, rsn or "dedup")
                 end
               end
+            else
+              RecordEMSkip(name, i, "small")
             end
           end
         end
@@ -2232,6 +2999,7 @@ end
 -- Periodically discovers visually verified game and third-party UI frames (Edit Mode first, then static fallbacks; zero allocations).
 local function DiscoverExternalBoxes()
   S.extCount = 0
+  EM.skipCount = 0
   if not Weather.IncludeGameUI() or IsEditModeOpen() then return end
 
   EM.FOUND.chat, EM.FOUND.minimap, EM.FOUND.quest = false, false, false
@@ -2251,25 +3019,31 @@ local function DiscoverExternalBoxes()
   -- 4. Fallback quest tracker, minimap, unit frames, damage meters, plus Bags and Popup windows.
   if not EM.FOUND.quest then
     for i = 1, #EXT_QUEST_NAMES do
-      if TryExternalGlobal(EXT_QUEST_NAMES[i], "ext.quest", false, nil) then break end
+      if TryExternalQuest(EXT_QUEST_NAMES[i]) then break end
     end
   end
   if not EM.FOUND.minimap then
     for i = 1, #EXT_MINIMAP_NAMES do
-      if TryExternalGlobal(EXT_MINIMAP_NAMES[i], "ext.minimap", false, nil) then break end
+      if TryExternalGlobal(EXT_MINIMAP_NAMES[i], "ext.minimap", false, nil, 3) then break end
     end
   end
   for i = 1, #EXT_UNIT_SPECS do
     local sp = EXT_UNIT_SPECS[i]
     if not unitFound[sp.unit] and SafeUnitExists(sp.unit) then
-      if TryExternalGlobal(sp.name, nil, false, sp.unit) then
-        unitFound[sp.unit] = true
+      local f = _G[sp.name]
+      if IsFrameObj(f) and IsVisiblyShown(f) then
+        if (sp.unit == "player" or sp.unit == "target" or sp.unit == "focus")
+          and DiscoverUnitFrameParts(f, sp.name, sp.unit, "fallback", nil) then
+          unitFound[sp.unit] = true
+        elseif TryExternalGlobal(sp.name, nil, false, sp.unit, 5) then
+          unitFound[sp.unit] = true
+        end
       end
     end
   end
-  for i = 1, #EXT_METER_NAMES do TryExternalGlobal(EXT_METER_NAMES[i], nil, false, nil) end
-  for i = 1, #EXT_BAG_NAMES do TryExternalGlobal(EXT_BAG_NAMES[i], nil, false, nil) end
-  for i = 1, #EXT_POPUP_NAMES do TryExternalGlobal(EXT_POPUP_NAMES[i], nil, false, nil) end
+  for i = 1, #EXT_METER_NAMES do TryExternalGlobal(EXT_METER_NAMES[i], nil, false, nil, 3) end
+  for i = 1, #EXT_BAG_NAMES do TryExternalGlobal(EXT_BAG_NAMES[i], nil, false, nil, 3) end
+  for i = 1, #EXT_POPUP_NAMES do TryExternalGlobal(EXT_POPUP_NAMES[i], nil, false, nil, 3) end
 end
 
 -- Resolves the surface shape ("flat" or "dome") and scaled domeDrop for a registered Grand weather box.
@@ -2355,7 +3129,65 @@ local function SyncCaps(runDiscovery)
           if ex.frame then
             -- Live-track visibility, unit/group/cast gates, and moved bounds every tick so closed/faded frames clear immediately.
             if PassesGate(ex.gate, ex.unit) then
-              if ex.emActionBar then
+              if ex.partKind == "unit_portrait" then
+                if IsVisiblyShown(ex.frame) and IsVisiblyShown(ex.partFrame) then
+                  local pl, pr, pb, pt = ReadRectRaw(ex.partFrame)
+                  if pl and (pr - pl) >= 24 then
+                    local pW = pr - pl
+                    local pInset = Clamp(pW * 0.12, 3, 12)
+                    local drop = Clamp(pW * 0.35, 8, 16)
+                    local bl, br = pl + pInset, pr - pInset
+                    if (br - bl) >= 18 then
+                      ex.left, ex.right, ex.bottom, ex.top, ex.domeDrop = bl, br, pb, pt, drop
+                      UpsertCap(ex.id, bl, br, pb, pt, false, "dome", drop, ex.source)
+                    end
+                  end
+                end
+              elseif ex.partKind == "unit_bar" then
+                if IsVisiblyShown(ex.frame) and IsVisiblyShown(ex.partFrame) then
+                  local bl, br, bb, bt = ReadRectRaw(ex.partFrame)
+                  if bl then
+                    bt = bt + ex.topPad
+                    if IsFrameObj(ex.clipRef) then
+                      local pl, pr = ReadRectRaw(ex.clipRef)
+                      if pl then
+                        if ex.clipSide == "left" then
+                          bl = max(bl, pr + 1)
+                          br = br - 2
+                        elseif ex.clipSide == "right" then
+                          bl = bl + 2
+                          br = min(br, pl - 1)
+                        end
+                      end
+                    end
+                    if (br - bl) >= 24 then
+                      ex.left, ex.right, ex.bottom, ex.top = bl, br, bb, bt
+                      UpsertCap(ex.id, bl, br, bb, bt, false, "flat", 0, ex.source)
+                    end
+                  end
+                end
+              elseif ex.partKind == "quest" then
+                if IsVisiblyShown(ex.frame) then
+                  local bl, br, bb, bt
+                  if ex.useSelection then
+                    bl, br, bb, bt = ReadEditModeRect(ex.frame, true)
+                  else
+                    local fL, fR, fT, fB = ReadFrameBounds(ex.frame, 2, 0, 0.72)
+                    bl, br, bb, bt = fL, fR, fB, fT
+                  end
+                  if bl then
+                    if IsFrameObj(ex.partFrame) and IsVisiblyShown(ex.partFrame) then
+                      local hl, hr, hb, ht = ReadRectRaw(ex.partFrame)
+                      if hl and hr >= bl - 32 and hl <= br + 32 and abs(ht - bt) <= 48 and ht >= bt - 12 then
+                        bt = ht
+                      end
+                      if hb and hb < bb then bb = hb end
+                    end
+                    ex.left, ex.right, ex.bottom, ex.top = bl, br, bb, bt
+                    UpsertCap(ex.id, bl, br, bb, bt, false, "flat", 0, ex.source)
+                  end
+                end
+              elseif ex.emActionBar then
                 if IsVisiblyShown(ex.frame) then
                   UpsertCap(ex.id, ex.left, ex.right, ex.bottom, ex.top, false, "flat", 0, ex.source)
                 end
@@ -2376,7 +3208,7 @@ local function SyncCaps(runDiscovery)
               end
             end
           else
-            UpsertCap(ex.id, ex.left, ex.right, ex.bottom, ex.top, ex.isChat, "flat", 0, ex.source)
+            UpsertCap(ex.id, ex.left, ex.right, ex.bottom, ex.top, ex.isChat, ex.shape or "flat", ex.domeDrop or 0, ex.source)
           end
         end
       end
@@ -3593,15 +4425,33 @@ function Weather.DebugPrint(sayFn)
     db.frostEffects and "on" or "off", count))
   if count == 0 then
     say("  boxes: none")
-    return
-  end
-  for c = 1, CFG.MAX_BOXES do
-    local cap = capPool[c]
-    if cap.visible and cap.boxId then
-      local prof = cap.shape == "dome" and string.format(" dome=%.0f", cap.domeDrop) or ""
-      say(string.format("  box: %s (%.0f..%.0f, T=%.0f, B=%.0f, w=%.0f, src=%s, snow=%.1f%s)",
-        cap.boxId, cap.left, cap.right, cap.top, cap.bottom, cap.right - cap.left, cap.source or "registered", cap.total, prof))
+  else
+    for c = 1, CFG.MAX_BOXES do
+      local cap = capPool[c]
+      if cap.visible and cap.boxId then
+        local shapeStr = cap.shape == "dome" and string.format("dome(%.0f)", cap.domeDrop) or "flat"
+        local fr = Clamp(cap.frost + cap.gustFrost, 0, 0.85)
+        say(string.format("  box: %s (%.0f..%.0f, T=%.0f, B=%.0f, w=%.0f, src=%s, shape=%s, snow=%.1f, frost=%.2f)",
+          cap.boxId, cap.left, cap.right, cap.top, cap.bottom, cap.right - cap.left,
+          cap.source or "registered", shapeStr, cap.total, fr))
+      end
     end
+  end
+  if EM.skipCount > 0 then
+    local parts = {}
+    local lineN = 0
+    for i = 1, EM.skipCount do
+      local sk = EM.SKIPS[i]
+      lineN = lineN + 1
+      parts[lineN] = (sk.name or "?") .. "=" .. (sk.reason or "skip")
+      if lineN >= 6 or i == EM.skipCount then
+        local prefix = i <= 6 and string.format("  em-skipped (%d): ", EM.skipCount) or "  em-skipped: "
+        say(prefix .. table.concat(parts, ", ", 1, lineN))
+        lineN = 0
+      end
+    end
+  elseif IsFrameObj(_G.EditModeManagerFrame) then
+    say("  em-skipped: none")
   end
 end
 
