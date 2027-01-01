@@ -389,8 +389,12 @@ local function WeatherPage(page)
     ns.Weather.SetScreenDrops(v)
     W.Refresh()
   end, MW), "Screen-Glass Snowdrops", "Occasionally lets foreground snowflakes melt into glossy droplets that pause and drip down the screen glass.")
+  W.Tip(W.Check(page, "UI Frost & Rime", 0, -246, ns.Weather.FrostEffects, function(v)
+    ns.Weather.SetFrostEffects(v)
+    W.Refresh()
+  end, MW), "UI Frost & Rime", "Builds icy frost along the upper corners of UI frames in cold snowy regions and during wind gusts.")
   local status = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  status:SetPoint("TOPLEFT", 0, -254); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
+  status:SetPoint("TOPLEFT", 0, -280); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
   W.OnRefresh(function()
     local eff = ns.Weather.ActiveEffect()
     if ns.Weather.IsCombatPaused() then
@@ -649,6 +653,14 @@ function ns.RegisterCreatorSettings()
       set = function(v) ns.Weather.SetScreenDrops(v); W.Refresh() end,
       combatSafe = true,
       keywords = "weather snow drops droplets glass melt drip",
+    },
+    {
+      id = "creator.weatherFrost",
+      label = L["Weather: UI Frost & Rime"],
+      get = ns.Weather.FrostEffects,
+      set = function(v) ns.Weather.SetFrostEffects(v); W.Refresh() end,
+      combatSafe = true,
+      keywords = "weather frost rime ice icicles cold wind corners snow",
     },
     {
       id = "creator.weatherSnow",

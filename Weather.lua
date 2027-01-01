@@ -1,16 +1,18 @@
 local _, ns = ...
 
 -- Zone-aware ambient UI weather engine:
--- - Snow mode: 4-variant crystalline snowflakes (2x2 sprite sheet), 3 depth layers, periodic smooth wind gusts,
---   helical swirling faster flakes, depth slip-past (no upper-frame rain shadow), optional glossy screen-glass
---   droplets, true hit-driven snow dunes with sandpile angle-of-repose slumping, curved dome profile support,
---   and shake-off snow puffs.
+-- - Snow mode: 3 cinematic atmospheric depth layers (tiny fast-decaying distant specks that fade in the upper-to-mid
+--   sky without colliding with UI, crisp midground crystals with ~18% helical swirling flakes, and large sweeping
+--   near-camera bokeh snow puffs), smooth periodic wind gusts, depth slip-past, glossy refractive screen-glass
+--   droplets, underside UI element melting drips, cold-zone and wind-gust corner frost rime, hit-driven snow dunes
+--   with C2 B-spline curves and angle-of-repose slumping, curved dome profiles, and a dedicated 32-particle breakup
+--   snow-puff sub-pool that heavy snowfall can never starve.
 -- - Ashes & Cinders mode: ADD-blended flickering embers, dark smoky ash flecks, subtle warm edge glow, and spark bursts.
 -- - Safe read-only auto-discovery of verified visible game and third-party UI frames, prioritizing WoW Forever
 --   16001 HUD Edit Mode bounding boxes (EditModeManagerFrame.registeredSystemFrames, paused while Edit Mode is
 --   open) with outer chat-above-tabs alignment, occupied action bars, native Damage Meter, existing unit/group/cast
 --   frames, minimap, quest tracker, bags, and popup windows, plus zero-hook click-to-shake on any UI element,
---   zero-hook chat typing shake-off, and movement-driven snow brush-off on the Compass. Grand Radar is always excluded.
+--   zero-hook chat typing shake-off, and sustained-movement Compass brush-off. Grand Radar is always excluded.
 -- Runs on one unnamed click-through overlay frame with pre-allocated pools so OnUpdate performs zero allocations.
 local Kit = ns.ThemeKit
 local floor, min, max, abs, sin, cos, atan, random = math.floor, math.min, math.max, math.abs, math.sin, math.cos, math.atan, math.random
@@ -24,6 +26,7 @@ local TEX_FLAKE = MEDIA .. "weather_flake.tga"
 local TEX_DROP = MEDIA .. "weather_drop.tga"
 local TEX_EMBER = MEDIA .. "weather_ember.tga"
 local TEX_MOUND = MEDIA .. "weather_mound.tga"
+local TEX_FROST = MEDIA .. "weather_frost.tga"
 
 local VALID_MODES = { off = true, auto = true, snow = true, cinders = true }
 local DEFAULT_DB = {
@@ -32,7 +35,8 @@ local DEFAULT_DB = {
   pauseCombat = true,
   includeGameUI = true,
   snowInTowns = false,
-  screenDrops = false,
+  screenDrops = true,
+  frostEffects = true,
 }
 
 ns.WEATHER_RANGES = {
@@ -87,6 +91,7 @@ local ZONE_NAME_EFFECT = {
   ["icecrown"] = "snow",
   ["dragonblight"] = "snow",
   ["zul'drak"] = "snow",
+  ["crystalsong"] = "snow",
   ["crystalsong forest"] = "snow",
   -- Volcanic / ash / cinder zones
   ["burning steppes"] = "cinders",
@@ -162,10 +167,12 @@ local TOWN_NAMES = {
 
 -- Pre-allocated pool sizes and physics constants (grouped to stay well under Lua 5.1's 60-upvalue limit).
 local CFG = {
-  MAX_PARTICLES = 188,
+  MAX_PARTICLES = 192,    -- 1..160 ambient falling/rising + 161..192 dedicated 32-slot breakup sub-pool
   AMBIENT_MAX = 160,
   BURST_START = 161,
-  MAX_DRIPS = 5,
+  MAX_DRIPS = 6,          -- concurrent screen-glass refractive snowdrops
+  MAX_UI_DRIPS = 16,      -- dedicated underside UI element melting drip pool
+  UI_DRIP_MIN_SNOW = 2.5, -- minimum bin snow height (px) before a UI frame drips
   MAX_BOXES = 28,
   MAX_EXT_BOXES = 24,
   MAX_COLLECT_BTNS = 160,
@@ -176,12 +183,16 @@ local CFG = {
   MELT_RATE = 0.004,      -- ultra-gentle melt while snowing so hit-driven dunes remain crisp
   REPOSE_SLOPE = 2.2,     -- sandpile angle-of-repose threshold (px) before slumping to neighbor i+-1
   SLUMP_RATE = 4.5,       -- fraction/s of excess above REPOSE_SLOPE transferred to immediate neighbor
-  SWIRL_CHANCE = 0.18,    -- ~18% of snowflakes are faster swirling vortex flakes
-  GRAVITY = 210.0,        -- px/s^2 for dislodged snow puffs
+  SWIRL_CHANCE = 0.25,    -- ~25% of midground (~16% of near) snowflakes are faster helical swirling flakes
+  GRAVITY = 210.0,        -- px/s^2 for dislodged snow breakup chunks
   DISCOVER_INTERVAL = 1.0,
   MIN_ALPHA = 0.08,       -- minimum effective alpha to treat a frame or texture as visible
   DEFAULT_DOME_DROP = 12, -- default edge drop (px) on curved dome boxes
   MIN_RENDER_H = 0.15,    -- bins at or below this stay 100% transparent/bare
+  WALK_SPEED_MIN = 1.2,   -- minimum yards/s required to count as deliberate walking
+  WALK_HOLD_SEC = 0.55,   -- continuous seconds of walking required before compass brush-off
+  WALK_TURN_RAD = 0.610865, -- 35 degrees cumulative intentional turn required before compass brush-off
+  WALK_COOLDOWN = 1.2,    -- cooldown (s) between compass brush-off puffs
 }
 
 -- Subtle icy-white / pale-blue tint palette per depth layer: far (1), mid (2), near (3).
@@ -202,7 +213,7 @@ local SNOW_LAYER_TINTS = {
     { 0.92, 0.97, 1.00 },
   },
 }
-local SNOW_LAYER_CATCH = { 0.42, 0.62, 0.54 } -- slip-past prevents upper-frame rain shadows
+local SNOW_LAYER_CATCH = { 0.0, 0.66, 0.44 } -- far distant flakes never hit UI; mid/near slip past to avoid rain shadows
 
 -- Rich fiery ADD-blended ember colors and BLEND-mode dark smoky ash colors.
 local EMBER_COLORS = {
@@ -464,6 +475,7 @@ local S = {
   overlay = nil,
   built = false,
   activeEffect = "none", -- "snow" | "cinders" | "none"
+  isColdZone = false,
   ambientCount = 0,
   burstNext = CFG.BURST_START,
   screenW = 1600,
@@ -472,16 +484,18 @@ local S = {
   simTime = 0,
   boxSpawnCursor = 0,
   dripCooldown = 3.0,
+  uiDripTimer = 0.8,
+  uiDripCursor = 0,
   discoverTimer = 0,
   extCount = 0,
   wasEditModeOpen = false,
   prevLeftDown = false,
   prevRightDown = false,
-  walkTimer = 0.2,
-  walkSpeed = 0,
+  walkCooldown = 0,
+  walkMoveAccum = 0,
+  walkTurnAccum = 0,
+  walkIdleGrace = 0,
   lastFacing = nil,
-  turnRate = 0,
-  walkBurstAccum = 0,
   lastChatFocus = nil,
   lastFocusIsChat = false,
   lastChatText = nil,
@@ -495,6 +509,8 @@ local S = {
   gustPeak = 0,
   gustX = 0,
   windX = 0,
+  gustSeq = 0,
+  lastFrostGustSeq = 0,
 }
 
 -- Reusable scratch state for action button Y-row clustering and unit deduplication (zero allocations).
@@ -508,19 +524,31 @@ local P = {
   x = {}, y = {}, vx = {}, vy = {},
   size = {}, phase = {}, freq = {}, amp = {},
   rot = {}, rotV = {}, life = {}, maxLife = {}, alpha = {},
+  meltY = {}, fadeSpan = {},
   lastBox = {},
 }
 
--- Parallel screen-glass melt & drip droplet arrays (snow mode only, optional, zero OnUpdate allocations).
+-- Parallel screen-glass melt & drip droplet arrays (snow mode only, zero OnUpdate allocations).
 local D = {
-  tex = {}, active = {}, x = {}, y = {}, vy = {},
-  age = {}, maxAge = {}, pauseDur = {}, baseW = {}, alpha = {},
+  tex = {}, active = {}, x = {}, y = {}, startY = {}, vy = {},
+  age = {}, maxAge = {}, bloomDur = {}, holdDur = {}, slideDist = {}, baseW = {}, alpha = {},
 }
 
--- Pre-allocated bounding-box cap pool and slumping delta scratch buffer.
+-- Dedicated underside UI element melting drip pool (16 pre-allocated textures, zero OnUpdate allocations).
+local U = {
+  tex = {}, active = {}, x = {}, y = {}, startY = {}, vy = {},
+  age = {}, hangDur = {}, fallDist = {}, baseW = {}, alpha = {},
+  capIdx = {}, uPos = {},
+}
+
+-- Pre-allocated bounding-box cap pool, slumping delta scratch buffer, and breakup bin index scratch buffer.
 local capPool = {}
 local tmpBins = {}
-for k = 1, CFG.BINS do tmpBins[k] = 0 end
+local snowyIdx = {}
+for k = 1, CFG.BINS do
+  tmpBins[k] = 0
+  snowyIdx[k] = 0
+end
 
 -- Pre-allocated discovered external UI box pool (frame ref enables instant clear on hide/close).
 local extPool = {}
@@ -643,6 +671,7 @@ function Weather.EnsureDB()
   if type(w.includeGameUI) ~= "boolean" then w.includeGameUI = DEFAULT_DB.includeGameUI end
   if type(w.snowInTowns) ~= "boolean" then w.snowInTowns = DEFAULT_DB.snowInTowns end
   if type(w.screenDrops) ~= "boolean" then w.screenDrops = DEFAULT_DB.screenDrops end
+  if type(w.frostEffects) ~= "boolean" then w.frostEffects = DEFAULT_DB.frostEffects end
   return w
 end
 
@@ -719,10 +748,69 @@ local function ClearAllDrips()
   end
 end
 
+-- Hides and clears all underside UI element melting drips (zero allocations).
+local function ClearAllUIDrips()
+  for u = 1, CFG.MAX_UI_DRIPS do
+    U.active[u] = false
+    if U.tex[u] then SetTexShown(U.tex[u], false) end
+  end
+end
+
+-- Hides and clears corner frost rime across all cap slots (zero allocations).
+local function ClearAllFrost()
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap then
+      cap.frost = 0
+      cap.gustFrost = 0
+      cap.gustFrostTarget = 0
+      if cap.frostL then SetTexShown(cap.frostL, false) end
+      if cap.frostR then SetTexShown(cap.frostR, false) end
+    end
+  end
+end
+
 -- Enables or disables optional glossy screen-glass snowdrops in snow mode.
 function Weather.SetScreenDrops(on)
   Weather.EnsureDB().screenDrops = on and true or false
-  if not Weather.EnsureDB().screenDrops then ClearAllDrips() end
+  if not Weather.EnsureDB().screenDrops then
+    ClearAllDrips()
+  elseif S.dripCooldown > 2.5 then
+    S.dripCooldown = 2.5
+  end
+end
+
+-- Returns true when corner frost rime on UI elements is enabled in snow mode.
+function Weather.FrostEffects()
+  return Weather.EnsureDB().frostEffects == true
+end
+
+-- Enables or disables corner frost rime on UI elements in snow mode.
+function Weather.SetFrostEffects(on)
+  Weather.EnsureDB().frostEffects = on and true or false
+  if not Weather.EnsureDB().frostEffects then ClearAllFrost() end
+end
+
+-- Returns true when the player is in a naturally cold snowy region or explicitly forcing snow mode.
+local function IsColdSnowZone()
+  local db = Weather.EnsureDB()
+  if db.mode == "snow" then return true end
+  if type(C_Map) == "table" and type(C_Map.GetBestMapForUnit) == "function" then
+    local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
+    local mapID = ok and SafeNum(id) or nil
+    if mapID and ZONE_MAP_EFFECT[mapID] == "snow" then return true end
+  end
+  if type(GetSubZoneText) == "function" then
+    local ok, sub = pcall(GetSubZoneText)
+    sub = ok and SafeStr(sub) or nil
+    if sub and ZONE_NAME_EFFECT[sub:lower()] == "snow" then return true end
+  end
+  if type(GetRealZoneText) == "function" then
+    local ok, zone = pcall(GetRealZoneText)
+    zone = ok and SafeStr(zone) or nil
+    if zone and ZONE_NAME_EFFECT[zone:lower()] == "snow" then return true end
+  end
+  return false
 end
 
 -- Detects the automatic ambient weather effect for the player's current zone ("snow", "cinders", or "none").
@@ -912,7 +1000,7 @@ local function ReadFrameBounds(f, insetX, topOffset, maxSpanFrac)
   return bl, br, bt, bb, ratio
 end
 
--- Resets a single snow/ember cap slot and hides all of its mound textures (zero allocations).
+-- Resets a single snow/ember cap slot and hides all of its mound and frost textures (zero allocations).
 local function ClearCap(cap)
   local bins, tex = cap.bins, cap.tex
   for k = 1, CFG.BINS do
@@ -922,6 +1010,8 @@ local function ClearCap(cap)
     SetTexShown(tex[s], false)
     SetTexRot(tex[s], 0)
   end
+  if cap.frostL then SetTexShown(cap.frostL, false) end
+  if cap.frostR then SetTexShown(cap.frostR, false) end
   cap.boxId = nil
   cap.bottom = 0
   cap.visible = false
@@ -932,6 +1022,11 @@ local function ClearCap(cap)
   cap.source = "registered"
   cap.lastShakeAt = nil
   cap.total = 0
+  cap.maxBin = 0
+  cap.disturbTimer = 0
+  cap.frost = 0
+  cap.gustFrost = 0
+  cap.gustFrostTarget = 0
 end
 
 -- Clears all cap slots and hides all mound textures (zero allocations).
@@ -969,48 +1064,71 @@ local function PickSnowSpawnX()
   return random() * screenW
 end
 
--- Initializes one ambient snowflake slot across 3 depth layers, 4 sprite variants, and ~18% faster swirling flakes.
+-- Initializes one ambient snowflake across 3 cinematic depth layers:
+-- - Layer 1 (~35% far background): tiny 2.5-4.5px specks, dim alpha, slow drift, melts in upper-to-mid 35-68% sky, no UI collision.
+-- - Layer 2 (~45% midground): crisp 6-10px crystalline flakes (cells 1-3), medium speed, lands on UI, ~25% helical swirlers.
+-- - Layer 3 (~20% near foreground): large 15-24px soft bokeh puffs (cell 4), fast parallax fall, dramatic wind-gust sweep.
 local function SpawnSnowflake(i, initial)
   local r = random()
-  local layer, sz, vy, alpha, amp
-  if r < 0.34 then
+  local screenH = S.screenH
+  local layer, sz, vy, alpha, amp, variant, isSwirl, freq, rotV
+  local meltY, fadeSpan, x, y
+
+  if r < 0.35 then
     layer = 1
-    sz = 5.0 + random() * 2.5
-    vy = -(22 + random() * 14)
-    alpha = 0.42 + random() * 0.22
-    amp = 8 + random() * 10
-  elseif r < 0.75 then
+    sz = 2.5 + random() * 2.0
+    vy = -(22.0 + random() * 16.0)
+    alpha = 0.22 + random() * 0.22
+    amp = 5.0 + random() * 7.0
+    variant = random() < 0.65 and 4 or 3
+    isSwirl = false
+    freq = 0.65 + random() * 1.1
+    rotV = -0.8 + random() * 1.6
+    meltY = screenH * (0.32 + random() * 0.33) -- decays gracefully within upper 35-68% of screen height
+    fadeSpan = screenH * 0.14
+    x = random() * S.screenW
+    y = initial and (meltY + 8.0 + random() * max(16.0, screenH - meltY - 8.0)) or (screenH + random() * 24.0)
+  elseif r < 0.80 then
     layer = 2
-    sz = 8.0 + random() * 3.4
-    vy = -(36 + random() * 18)
-    alpha = 0.66 + random() * 0.22
-    amp = 12 + random() * 14
+    sz = 6.0 + random() * 4.0
+    vy = -(48.0 + random() * 30.0)
+    alpha = 0.55 + random() * 0.27
+    amp = 11.0 + random() * 13.0
+    variant = random(1, 3)
+    isSwirl = random() < CFG.SWIRL_CHANCE
+    meltY = -16.0
+    fadeSpan = 0
+    x = initial and (random() * S.screenW) or PickSnowSpawnX()
+    y = initial and (random() * screenH) or (screenH + random() * 28.0)
   else
     layer = 3
-    sz = 11.5 + random() * 4.6
-    vy = -(50 + random() * 20)
-    alpha = 0.82 + random() * 0.16
-    amp = 16 + random() * 18
+    sz = 15.0 + random() * 9.0
+    vy = -(95.0 + random() * 60.0)
+    alpha = 0.36 + random() * 0.22
+    amp = 18.0 + random() * 20.0
+    variant = 4
+    isSwirl = random() < 0.16
+    meltY = -28.0
+    fadeSpan = 0
+    x = initial and (random() * S.screenW) or PickSnowSpawnX()
+    y = initial and (random() * screenH) or (screenH + random() * 36.0)
   end
 
-  local isSwirl = random() < CFG.SWIRL_CHANCE
-  local freq, rotV
-  if isSwirl then
-    vy = vy * (1.45 + random() * 0.55)
-    freq = 3.2 + random() * 2.4
-    amp = 24 + random() * 22
-    rotV = (-4.5 + random() * 9.0)
-  else
-    freq = 0.8 + random() * 1.5
-    rotV = (-1.4 + random() * 2.8) * (layer == 1 and 0.45 or 1.0)
+  if layer > 1 then
+    if isSwirl then
+      vy = vy * (1.28 + random() * 0.38)
+      freq = 3.2 + random() * 2.4
+      amp = 24.0 + random() * 22.0
+      rotV = -4.5 + random() * 9.0
+    else
+      freq = 0.85 + random() * 1.45
+      rotV = layer == 3 and (-1.0 + random() * 2.0) or (-1.6 + random() * 3.2)
+    end
   end
 
-  local variant = random(1, 4)
   local q = FLAKE_QUADS[variant]
   local tints = SNOW_LAYER_TINTS[layer]
   local col = tints[random(1, #tints)]
-  local x = initial and (random() * S.screenW) or PickSnowSpawnX()
-  local y = initial and (random() * S.screenH) or (S.screenH + random() * 28)
   local rot = random() * 6.28318
 
   P.active[i] = true
@@ -1020,7 +1138,7 @@ local function SpawnSnowflake(i, initial)
   P.swirl[i] = isSwirl
   P.x[i] = x
   P.y[i] = y
-  P.vx[i] = -6 + random() * 12
+  P.vx[i] = layer == 1 and (-4 + random() * 8) or (-7 + random() * 14)
   P.vy[i] = vy
   P.size[i] = sz
   P.phase[i] = random() * 6.28318
@@ -1029,15 +1147,25 @@ local function SpawnSnowflake(i, initial)
   P.rot[i] = rot
   P.rotV[i] = rotV
   P.alpha[i] = alpha
+  P.meltY[i] = meltY
+  P.fadeSpan[i] = fadeSpan
   P.lastBox[i] = 0
+
+  local drawAlpha = alpha
+  local drawSz = sz
+  if layer == 1 and fadeSpan > 0 and y < meltY + fadeSpan then
+    local fade = Clamp((y - meltY) / fadeSpan, 0, 1)
+    drawAlpha = alpha * fade
+    drawSz = sz * (0.65 + 0.35 * fade)
+  end
 
   local tex = P.tex[i]
   SetTexArt(tex, TEX_FLAKE, col[1], col[2], col[3], "BLEND")
   SetTexQuad(tex, q[1], q[2], q[3], q[4])
-  tex:SetSize(sz, sz)
-  tex:SetAlpha(alpha)
+  tex:SetSize(drawSz, drawSz)
+  tex:SetAlpha(drawAlpha)
   SetTexRot(tex, rot)
-  tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - sz * 0.5, y - sz * 0.5)
+  tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - drawSz * 0.5, y - drawSz * 0.5)
   SetTexShown(tex, true)
 end
 
@@ -1096,15 +1224,17 @@ local function SpawnCinder(i, initial)
   SetTexShown(tex, true)
 end
 
--- Launches one dislodged snow puff or rising ember spark from a shaken frame using the burst pool (zero allocations).
+-- Launches one tumbling snow breakup chunk/powder puff or rising ember spark using the dedicated 32-slot burst sub-pool.
 local function LaunchBurst(x, y, strength, isEmber)
   local i = S.burstNext
   S.burstNext = S.burstNext + 1
   if S.burstNext > CFG.MAX_PARTICLES then S.burstNext = CFG.BURST_START end
-  local sz = isEmber and (7.5 + random() * 6.0) or (7.0 + random() * 6.5)
+  local variant = isEmber and 4 or (random() < 0.45 and 4 or random(1, 3))
+  local isPuff = (not isEmber) and (variant == 4)
+  local sz = isEmber and (7.5 + random() * 6.0) or (isPuff and (9.0 + random() * 5.0) or (6.5 + random() * 4.5))
   local rot = random() * 6.28318
-  local life = isEmber and (0.55 + random() * 0.45) or (0.50 + random() * 0.48)
-  local variant = random(1, 4)
+  local life = isEmber and (0.55 + random() * 0.45) or (0.55 + random() * 0.50)
+  local alpha = isPuff and (0.78 + random() * 0.16) or 0.96
   P.active[i] = true
   P.kind[i] = 1
   P.layer[i] = isEmber and 2 or 3
@@ -1112,14 +1242,14 @@ local function LaunchBurst(x, y, strength, isEmber)
   P.swirl[i] = false
   P.x[i] = x
   P.y[i] = y
-  P.vx[i] = (-75 + random() * 150) * strength
-  P.vy[i] = isEmber and ((48 + random() * 88) * strength) or ((24 + random() * 58) * strength)
+  P.vx[i] = (-85 + random() * 170) * strength
+  P.vy[i] = isEmber and ((48 + random() * 88) * strength) or ((30 + random() * 62) * strength)
   P.size[i] = sz
   P.rot[i] = rot
-  P.rotV[i] = -3.0 + random() * 6.0
+  P.rotV[i] = -4.5 + random() * 9.0
   P.life[i] = life
   P.maxLife[i] = life
-  P.alpha[i] = 0.94
+  P.alpha[i] = alpha
 
   local tex = P.tex[i]
   if isEmber then
@@ -1128,44 +1258,138 @@ local function LaunchBurst(x, y, strength, isEmber)
     SetTexQuad(tex, 0, 1, 0, 1)
   else
     local q = FLAKE_QUADS[variant]
-    SetTexArt(tex, TEX_FLAKE, 0.96, 0.99, 1.00, "BLEND")
+    SetTexArt(tex, TEX_FLAKE, 0.95, 0.98, 1.00, "BLEND")
     SetTexQuad(tex, q[1], q[2], q[3], q[4])
   end
   tex:SetSize(sz, sz)
-  tex:SetAlpha(0.94)
+  tex:SetAlpha(alpha)
   SetTexRot(tex, rot)
   tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - sz * 0.5, y - sz * 0.5)
   SetTexShown(tex, true)
 end
 
--- Spawns one optional glossy screen-glass droplet using weather_drop.tga when screenDrops is enabled (zero allocations).
+-- Spawns count (6-14) guaranteed tumbling breakup snow-dune chunks & powder puffs from snowy bins on cap (zero allocs).
+local function SpawnBreakupPuffs(cap, count, strength, isCinder)
+  local bins = cap.bins
+  local binsN = CFG.BINS
+  local snowyN = 0
+  local bestK, bestH = 1, 0
+  for k = 1, binsN do
+    local hk = bins[k]
+    if hk > bestH then bestH = hk; bestK = k end
+    if isCinder or hk > CFG.MIN_RENDER_H then
+      snowyN = snowyN + 1
+      snowyIdx[snowyN] = k
+    end
+  end
+  if snowyN == 0 then
+    if not isCinder and bestH <= 0.05 then return 0 end
+    snowyN = 1
+    snowyIdx[1] = bestK
+  end
+  local span = cap.right - cap.left
+  if span <= 0 then return 0 end
+  local binW = span / binsN
+  local n = Clamp(floor(count + 0.5), 6, 14)
+  for m = 1, n do
+    local pick = snowyIdx[((m - 1) % snowyN) + 1]
+    local u = (pick - 0.5) / binsN
+    local jitter = (random() - 0.5) * binW * 0.75
+    local cx = Clamp(cap.left + u * span + jitter, cap.left, cap.right)
+    local baseY = CapBaseY(cap, u * 2 - 1)
+    local h = bins[pick]
+    LaunchBurst(cx, baseY + max(2.0, h * 0.55), strength, isCinder)
+  end
+  return n
+end
+
+-- Spawns one glossy refractive screen-glass snowdrop using weather_drop.tga when screenDrops is enabled (zero allocs).
 local function TrySpawnDrip(x, y)
   if not Weather.ScreenDrops() then return false end
   for d = 1, CFG.MAX_DRIPS do
     if not D.active[d] then
-      local w = 11.0 + random() * 4.5
-      local a = 0.62 + random() * 0.22
+      local w = 13.0 + random() * 5.5
+      local a = 0.72 + random() * 0.20
+      local bloomDur = 0.30
+      local holdDur = 0.50 + random() * 0.50
+      local slideDist = 70.0 + random() * 100.0
       D.active[d] = true
       D.x[d] = x
       D.y[d] = y
+      D.startY[d] = y
       D.vy[d] = 0
       D.age[d] = 0
-      D.pauseDur[d] = 0.35 + random() * 0.15
-      D.maxAge[d] = 2.6 + random() * 1.8
+      D.bloomDur[d] = bloomDur
+      D.holdDur[d] = holdDur
+      D.slideDist[d] = slideDist
+      D.maxAge[d] = bloomDur + holdDur + 4.8 + random() * 2.2
       D.baseW[d] = w
       D.alpha[d] = a
       local tex = D.tex[d]
       SetTexArt(tex, TEX_DROP, 0.94, 0.98, 1.00, "BLEND")
       SetTexQuad(tex, 0, 1, 0.58, 1.0)
       local h = w * 0.85
-      tex:SetSize(w * 0.65, h)
-      tex:SetAlpha(a * 0.35)
-      tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - w * 0.325, y - h * 0.5)
+      tex:SetSize(w * 0.55, h)
+      tex:SetAlpha(a * 0.30)
+      tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - w * 0.275, y - h * 0.5)
       SetTexShown(tex, true)
       return true
     end
   end
   return false
+end
+
+-- Spawns one underside UI element melting droplet along a snowy bin of capIdx using weather_drop.tga (zero allocs).
+local function TrySpawnUIDrip(capIdx)
+  local cap = capPool[capIdx]
+  if not (cap and cap.visible and cap.maxBin >= CFG.UI_DRIP_MIN_SNOW) then return false end
+  local slot
+  for u = 1, CFG.MAX_UI_DRIPS do
+    if not U.active[u] then slot = u; break end
+  end
+  if not slot then return false end
+
+  local bins = cap.bins
+  local binsN = CFG.BINS
+  local startK = random(1, binsN)
+  local pickK
+  for step = 0, binsN - 1 do
+    local k = ((startK + step - 1) % binsN) + 1
+    if bins[k] >= CFG.UI_DRIP_MIN_SNOW then pickK = k; break end
+  end
+  if not pickK then return false end
+
+  local span = cap.right - cap.left
+  if span <= 0 then return false end
+  local uPos = Clamp((pickK - 0.5 + (random() - 0.5) * 0.55) / binsN, 0.04, 0.96)
+  local x = cap.left + uPos * span
+  local baseY = CapBaseY(cap, uPos * 2 - 1) - 1.5
+  local w = 6.0 + random() * 2.2
+  local a = 0.72 + random() * 0.18
+
+  U.active[slot] = true
+  U.capIdx[slot] = capIdx
+  U.uPos[slot] = uPos
+  U.x[slot] = x
+  U.y[slot] = baseY
+  U.startY[slot] = baseY
+  U.vy[slot] = 0
+  U.age[slot] = 0
+  U.hangDur[slot] = 0.40 + random() * 0.30
+  U.fallDist[slot] = 35.0 + random() * 75.0
+  U.baseW[slot] = w
+  U.alpha[slot] = a
+
+  local tex = U.tex[slot]
+  SetTexArt(tex, TEX_DROP, 0.90, 0.97, 1.00, "BLEND")
+  SetTexQuad(tex, 0, 1, 0.54, 1.0)
+  local bw = w * 0.50
+  local bh = w * 0.65
+  tex:SetSize(bw, bh)
+  tex:SetAlpha(a * 0.35)
+  tex:SetPoint("BOTTOMLEFT", S.overlay, "BOTTOMLEFT", x - bw * 0.5, baseY - bh)
+  SetTexShown(tex, true)
+  return true
 end
 
 -- Evaluates C2-continuous uniform cubic B-spline height on bins[1..binsN] at u in [0, 1] without mutating bins.
@@ -1197,9 +1421,14 @@ local function RenderCap(cap)
   local isCinder = (S.activeEffect == "cinders")
   local isDome = (cap.shape == "dome" and cap.domeDrop > 0)
   local overhang = isCinder and 1.4 or 1.5
-  local total = 0
-  for k = 1, binsN do total = total + bins[k] end
+  local total, maxBin = 0, 0
+  for k = 1, binsN do
+    local hk = bins[k]
+    total = total + hk
+    if hk > maxBin then maxBin = hk end
+  end
   cap.total = total
+  cap.maxBin = maxBin
 
   if total <= 0 then
     for s = 1, maxSegs do SetTexShown(tex[s], false) end
@@ -1259,6 +1488,46 @@ local function RenderCap(cap)
   for s = segs + 1, maxSegs do
     SetTexShown(tex[s], false)
   end
+end
+
+-- Renders the two mirrored corner frost-rime textures on cap proportional to box size (zero allocations).
+local function RenderCapFrost(cap)
+  local fl, fr = cap.frostL, cap.frostR
+  if not (fl and fr) then return end
+  if not (cap.visible and S.activeEffect == "snow" and Weather.FrostEffects()) then
+    SetTexShown(fl, false)
+    SetTexShown(fr, false)
+    return
+  end
+  local alpha = Clamp(cap.frost + cap.gustFrost, 0, 0.85)
+  if alpha <= 0.02 then
+    SetTexShown(fl, false)
+    SetTexShown(fr, false)
+    return
+  end
+  local boxW = cap.right - cap.left
+  if boxW <= 12 then
+    SetTexShown(fl, false)
+    SetTexShown(fr, false)
+    return
+  end
+  local boxH = max(20, cap.top - cap.bottom)
+  local fw = Clamp(min(boxW * 0.28, boxW * 0.46), 18, 72)
+  local fh = Clamp(min(boxH * 0.72, fw * 0.92), 16, 64)
+  local topY = (cap.shape == "dome" and cap.domeDrop > 0) and (cap.top - cap.domeDrop * 0.35) or cap.top
+  local shimmer = abs(S.gustX) > 20 and (0.94 + 0.06 * sin(S.simTime * 2.2 + cap.seed)) or 1.0
+  local ov = S.overlay
+  local drawA = alpha * shimmer
+
+  fl:SetSize(fw, fh)
+  fl:SetAlpha(drawA)
+  fl:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", cap.left - 2, topY - fh + 2)
+  SetTexShown(fl, true)
+
+  fr:SetSize(fw, fh)
+  fr:SetAlpha(drawA)
+  fr:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", cap.right - fw + 2, topY - fh + 2)
+  SetTexShown(fr, true)
 end
 
 -- Configures mound art style on every cap slot for snow vs cinders mode.
@@ -2122,7 +2391,7 @@ local function SyncCaps(runDiscovery)
   end
 end
 
--- Shake impulse listener: dislodges accumulated snow (or scatters embers) off the named box with burst particles.
+-- Shake impulse listener: dislodges accumulated snow (or scatters embers) off the named box with guaranteed breakup puffs.
 local function OnShake(id, strength)
   if (S.activeEffect ~= "snow" and S.activeEffect ~= "cinders") or not S.built then return end
   local target
@@ -2136,36 +2405,39 @@ local function OnShake(id, strength)
   if not target then return end
   if target.lastShakeAt and (S.simTime - target.lastShakeAt) < 0.15 then return end
   local isCinder = (S.activeEffect == "cinders")
-  if not isCinder and target.total <= 0.1 then return end
+  if not isCinder and target.total <= 0.1 and (target.frost + target.gustFrost) <= 0.05 then return end
   target.lastShakeAt = S.simTime
 
   local s = Clamp(SafeNum(strength) or 1.0, 0.15, 2.0)
   local dropFrac = Clamp(0.42 * s, 0.25, 0.72)
-  local bins = target.bins
-  local binsN = CFG.BINS
-  local span = target.right - target.left
-  local binW = span / binsN
-  local chunks = floor(Clamp(5 + s * 6, 5, 16) + 0.5)
-  local launched = 0
+  local chunks = Clamp(floor(6 + s * 5 + 0.5), 6, 14)
 
-  for k = 1, binsN do
+  if isCinder or target.total > 0.1 then
+    SpawnBreakupPuffs(target, chunks, s, isCinder)
+  end
+
+  local bins = target.bins
+  for k = 1, CFG.BINS do
     local oldH = bins[k]
-    if oldH > 0 or (isCinder and launched < chunks and (k % 2 == 1)) then
-      if launched < chunks and (isCinder or oldH >= 0.35) then
-        local u = (k - 0.5) / binsN
-        local cx = target.left + u * span
-        local baseY = CapBaseY(target, u * 2 - 1)
-        LaunchBurst(cx, baseY + oldH * 0.45, s, isCinder)
-        launched = launched + 1
-      end
-      if oldH > 0 then
-        local nh = oldH * (1 - dropFrac)
-        if nh < CFG.MIN_RENDER_H then nh = 0 end
-        bins[k] = nh
-      end
+    if oldH > 0 then
+      local nh = oldH * (1 - dropFrac)
+      if nh < CFG.MIN_RENDER_H then nh = 0 end
+      bins[k] = nh
     end
   end
+
+  -- Shaking a box also knocks back frost rime and gently disturbs remaining snow (promoting melt drips).
+  if not isCinder then
+    target.frost = target.frost * 0.45
+    if target.frost < 0.03 then target.frost = 0 end
+    target.gustFrost = target.gustFrost * 0.35
+    if target.gustFrost < 0.03 then target.gustFrost = 0 end
+    target.gustFrostTarget = 0
+    target.disturbTimer = 4.5
+  end
+
   RenderCap(target)
+  RenderCapFrost(target)
 end
 
 -- Returns true if the focused widget is a chat EditBox (read-only, zero hooks, cached per focus reference).
@@ -2241,49 +2513,64 @@ local function StepWind(dt)
       S.gustAge = 0
       S.gustDir = random() < 0.5 and -1 or 1
       S.gustPeak = 68.0 + random() * 54.0
+      S.gustSeq = S.gustSeq + 1
     end
   end
   S.windX = ambient + S.gustX
   return S.windX, S.gustX
 end
 
--- Advances optional glossy screen-glass droplets (bloom/pause ~0.35s, then gravity drip with elongating wet streak).
+-- Advances glossy screen-glass droplets (0.3s bloom, 0.5-1.0s crisp hold, then sticky-glass slide 70-170px with wobble).
 local function StepDrips(dt)
   local ov = S.overlay
-  local dActive, dTex, dX, dY, dVY = D.active, D.tex, D.x, D.y, D.vy
-  local dAge, dMaxAge, dPauseDur, dBaseW, dAlpha = D.age, D.maxAge, D.pauseDur, D.baseW, D.alpha
+  local dActive, dTex, dX, dY, dStartY, dVY = D.active, D.tex, D.x, D.y, D.startY, D.vy
+  local dAge, dMaxAge, dBloom, dHold, dSlideDist = D.age, D.maxAge, D.bloomDur, D.holdDur, D.slideDist
+  local dBaseW, dAlpha = D.baseW, D.alpha
   for d = 1, CFG.MAX_DRIPS do
     if dActive[d] then
       local age = dAge[d] + dt
-      if age >= dMaxAge[d] or dY[d] < -32 then
+      local slid = dStartY[d] - dY[d]
+      if age >= dMaxAge[d] or slid >= dSlideDist[d] or dY[d] < -32 then
         dActive[d] = false
         SetTexShown(dTex[d], false)
       else
         dAge[d] = age
-        local pauseT = dPauseDur[d]
+        local bloomT = dBloom[d]
+        local slideStart = bloomT + dHold[d]
         local tex = dTex[d]
         local w = dBaseW[d]
         local h, a, v0
-        if age < pauseT then
-          -- Smooth flake-to-droplet bloom & brief cling pause on glass
-          local f = age / pauseT
+        if age < bloomT then
+          -- Smooth 0.3s melting-flake-to-droplet bloom on screen glass
+          local f = age / bloomT
           local ease = f * (2 - f)
-          w = dBaseW[d] * (0.65 + 0.35 * ease)
-          h = dBaseW[d] * (0.85 + 0.55 * ease)
+          w = dBaseW[d] * (0.55 + 0.45 * ease)
+          h = dBaseW[d] * (0.85 + 0.57 * ease)
           v0 = 0.58 - 0.16 * ease
-          a = dAlpha[d] * (0.35 + 0.65 * ease)
+          a = dAlpha[d] * (0.30 + 0.70 * ease)
+        elseif age < slideStart then
+          -- Crisp refractive bead holds briefly on screen glass (0.5-1.0s)
+          w = dBaseW[d]
+          h = dBaseW[d] * 1.42
+          v0 = 0.42
+          a = dAlpha[d]
         else
-          -- Slowly drip downward with gravity acceleration, revealing tapering wet streak above the bead
-          local slideAge = age - pauseT
-          local vy = min(58.0, dVY[d] + 24.0 * dt)
+          -- Slides downward with sticky-glass stick-slip acceleration and subtle horizontal wobble
+          local slideAge = age - slideStart
+          local vy = min(64.0, dVY[d] + 22.0 * dt)
           dVY[d] = vy
-          dY[d] = dY[d] - vy * dt
+          local stick = 0.65 + 0.35 * sin(slideAge * 4.2 + d * 1.3)
+          dY[d] = dY[d] - vy * stick * dt
+          dX[d] = dX[d] + sin(slideAge * 2.6 + d * 1.7) * 4.5 * dt
+          slid = dStartY[d] - dY[d]
           w = dBaseW[d] * 0.94
-          local streakReveal = min(1.0, slideAge * 1.45)
+          local streakReveal = min(1.0, slid / 42.0)
           v0 = 0.42 * (1.0 - streakReveal)
-          h = dBaseW[d] * (1.40 + 0.85 * streakReveal + min(0.95, slideAge * 0.36))
-          local remain = (dMaxAge[d] - age) / (dMaxAge[d] - pauseT)
-          a = remain < 0.35 and (dAlpha[d] * (remain / 0.35)) or dAlpha[d]
+          h = dBaseW[d] * (1.42 + 1.05 * streakReveal)
+          local distRemain = 1.0 - (slid / dSlideDist[d])
+          local timeRemain = (dMaxAge[d] - age) / max(0.2, dMaxAge[d] - slideStart)
+          local rem = min(distRemain, timeRemain)
+          a = rem < 0.32 and (dAlpha[d] * Clamp(rem / 0.32, 0, 1)) or dAlpha[d]
         end
         SetTexQuad(tex, 0, 1, v0, 1.0)
         tex:SetSize(w, h)
@@ -2294,7 +2581,138 @@ local function StepDrips(dt)
   end
 end
 
--- Advances snow mode particles, direct hit-only snow dunes with angle-of-repose slumping, bursts, and optional drips.
+-- Spawns and advances underside UI element melting drips (0.4-0.7s hang/swell under snow lip, then 35-110px gravity drop).
+local function StepUIDrips(dt, inten)
+  S.uiDripTimer = S.uiDripTimer - dt * (0.65 + 0.45 * inten)
+  if S.uiDripTimer <= 0 then
+    local spawned = false
+    local disturbedPick, regularPick = nil, nil
+    for _ = 1, CFG.MAX_BOXES do
+      S.uiDripCursor = S.uiDripCursor + 1
+      if S.uiDripCursor > CFG.MAX_BOXES then S.uiDripCursor = 1 end
+      local c = S.uiDripCursor
+      local cap = capPool[c]
+      if cap and cap.visible and cap.maxBin >= CFG.UI_DRIP_MIN_SNOW then
+        if cap.disturbTimer > 0 and not disturbedPick then
+          disturbedPick = c
+          break
+        elseif not regularPick then
+          regularPick = c
+        end
+      end
+    end
+    local pick = disturbedPick or regularPick
+    if pick then
+      spawned = TrySpawnUIDrip(pick)
+    end
+    S.uiDripTimer = spawned and (disturbedPick and (0.45 + random() * 0.55) or (0.70 + random() * 0.90)) or 0.45
+  end
+
+  local ov = S.overlay
+  local uActive, uTex, uX, uY, uStartY, uVY = U.active, U.tex, U.x, U.y, U.startY, U.vy
+  local uAge, uHang, uFallDist, uBaseW, uAlpha = U.age, U.hangDur, U.fallDist, U.baseW, U.alpha
+  local uCapIdx, uUPos = U.capIdx, U.uPos
+  for u = 1, CFG.MAX_UI_DRIPS do
+    if uActive[u] then
+      local age = uAge[u] + dt
+      uAge[u] = age
+      local hangT = uHang[u]
+      local tex = uTex[u]
+      local baseW = uBaseW[u]
+      if age < hangT then
+        -- Swell under the snowy lip while tracking any slight frame repositioning
+        local cap = capPool[uCapIdx[u]]
+        if cap and cap.visible then
+          local span = cap.right - cap.left
+          if span > 0 then
+            local pos = uUPos[u]
+            uX[u] = cap.left + pos * span
+            local baseY = CapBaseY(cap, pos * 2 - 1) - 1.5
+            uY[u] = baseY
+            uStartY[u] = baseY
+          end
+        end
+        local f = age / hangT
+        local ease = f * (2 - f)
+        local w = baseW * (0.50 + 0.50 * ease)
+        local h = baseW * (0.65 + 0.85 * ease)
+        local v0 = 0.54 - 0.14 * ease
+        SetTexQuad(tex, 0, 1, v0, 1.0)
+        tex:SetSize(w, h)
+        tex:SetAlpha(uAlpha[u] * (0.35 + 0.65 * ease))
+        tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", uX[u] - w * 0.5, uY[u] - h)
+      else
+        -- Detach and accelerate downward with gravity (35-110px) before fading smoothly away
+        local vy = min(170.0, uVY[u] + 240.0 * dt)
+        uVY[u] = vy
+        local ny = uY[u] - vy * dt
+        uY[u] = ny
+        local fallen = uStartY[u] - ny
+        if fallen >= uFallDist[u] or ny < -20 then
+          uActive[u] = false
+          SetTexShown(tex, false)
+        else
+          local w = baseW * 0.88
+          local h = baseW * 1.95
+          local rem = 1.0 - (fallen / uFallDist[u])
+          local a = rem < 0.35 and (uAlpha[u] * Clamp(rem / 0.35, 0, 1)) or uAlpha[u]
+          SetTexQuad(tex, 0, 1, 0.12, 1.0)
+          tex:SetSize(w, h)
+          tex:SetAlpha(a)
+          tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", uX[u] - w * 0.5, ny - h * 0.5)
+        end
+      end
+    end
+  end
+end
+
+-- Updates cold-zone corner frost rime and wind-gust icy flares across visible UI boxes (zero allocations).
+local function StepFrost(dt, inten, gustX)
+  if not Weather.FrostEffects() then return end
+  local newGust = (S.gustSeq ~= S.lastFrostGustSeq)
+  if newGust then S.lastFrostGustSeq = S.gustSeq end
+  local gustRunning = (S.gustDur > 0)
+  local gustStrong = abs(gustX) > 15
+  local coldZone = S.isColdZone
+  local gustTriggeredAny = false
+
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.visible then
+      if newGust then
+        if coldZone or not gustTriggeredAny or random() < 0.72 then
+          cap.gustFrostTarget = 0.25 + random() * 0.20
+          gustTriggeredAny = true
+        end
+      end
+
+      if coldZone then
+        local coldTarget = 0.45 + 0.30 * (0.5 + 0.5 * sin(cap.seed * 1.9))
+        local creepRate = (0.045 + (cap.maxBin > 1.0 and 0.025 or 0)) * (0.7 + 0.3 * inten)
+        if cap.frost < coldTarget then
+          cap.frost = min(coldTarget, cap.frost + creepRate * dt)
+        end
+      elseif cap.frost > 0 then
+        cap.frost = max(0, cap.frost - 0.06 * dt)
+      end
+
+      if gustRunning and cap.gustFrostTarget > 0 then
+        if gustStrong and cap.gustFrost < cap.gustFrostTarget then
+          cap.gustFrost = min(cap.gustFrostTarget, cap.gustFrost + 0.38 * dt)
+        end
+      else
+        if not gustRunning then cap.gustFrostTarget = 0 end
+        if cap.gustFrost > 0 then
+          cap.gustFrost = max(0, cap.gustFrost - 0.08 * dt)
+        end
+      end
+
+      RenderCapFrost(cap)
+    end
+  end
+end
+
+-- Advances snow particles (3 depth layers + far sky decay), hit-only dunes, UI drips, frost rime, bursts, and screen drops.
 local function StepSnow(dt, inten, windX, gustX)
   local ov, screenW, screenH = S.overlay, S.screenW, S.screenH
   local binsN, maxBoxes, maxPileH = CFG.BINS, CFG.MAX_BOXES, CFG.MAX_PILE_H
@@ -2302,10 +2720,12 @@ local function StepSnow(dt, inten, windX, gustX)
   local pX, pY, pVX, pVY = P.x, P.y, P.vx, P.vy
   local pSize, pPhase, pFreq, pAmp = P.size, P.phase, P.freq, P.amp
   local pRot, pRotV, pAlpha, pLastBox = P.rot, P.rotV, P.alpha, P.lastBox
+  local pMeltY, pFadeSpan = P.meltY, P.fadeSpan
   local dropsEnabled = Weather.ScreenDrops()
 
   if dropsEnabled then
-    S.dripCooldown = S.dripCooldown - dt * inten
+    local gustBoost = abs(gustX) > 25 and 1.65 or 1.0
+    S.dripCooldown = S.dripCooldown - dt * inten * gustBoost
   end
 
   for i = 1, S.ambientCount do
@@ -2314,7 +2734,7 @@ local function StepSnow(dt, inten, windX, gustX)
       pPhase[i] = ph
       local oldY = pY[i]
       local layer = pLayer[i]
-      local windMul = layer == 1 and 0.45 or (layer == 2 and 0.88 or 1.32)
+      local windMul = layer == 1 and 0.35 or (layer == 2 and 0.90 or 1.65)
       local wobbleX = sin(ph) * pAmp[i]
       local vyStep = pVY[i]
       if pSwirl[i] then
@@ -2326,9 +2746,9 @@ local function StepSnow(dt, inten, windX, gustX)
       local ny = oldY + vyStep * dt
       if nx < 0 then nx = nx + screenW elseif nx > screenW then nx = nx - screenW end
 
-      if dropsEnabled and layer == 3 and S.dripCooldown <= 0 and ny > screenH * 0.24 and ny < screenH * 0.88 then
+      if dropsEnabled and layer == 3 and S.dripCooldown <= 0 and ny > screenH * 0.22 and ny < screenH * 0.88 then
         if TrySpawnDrip(nx, ny) then
-          S.dripCooldown = 3.4 + random() * 3.4
+          S.dripCooldown = 5.0 + random() * 5.0
           SpawnSnowflake(i, false)
           ny = -999
         else
@@ -2337,52 +2757,90 @@ local function StepSnow(dt, inten, windX, gustX)
       end
 
       if ny > -900 then
-        local landed = false
-        for c = 1, maxBoxes do
-          local cap = capPool[c]
-          if cap.visible and pLastBox[i] ~= c and nx >= cap.left and nx <= cap.right then
-            local span = cap.right - cap.left
-            local u = (nx - cap.left) / span
-            local bin = floor(u * binsN) + 1
-            if bin < 1 then bin = 1 elseif bin > binsN then bin = binsN end
-            local bins = cap.bins
-            local baseY = CapBaseY(cap, u * 2 - 1)
-            local surfaceY = baseY + bins[bin]
-            if oldY >= baseY - 4 and ny <= surfaceY then
-              pLastBox[i] = c
-              local catchProb = SNOW_LAYER_CATCH[layer] or 0.50
-              if bins[bin] > maxPileH * 0.78 then catchProb = catchProb * 0.30 end
-              if random() < catchProb then
-                -- True hit-driven buildup: add snow directly to the exact hit bin (no flat global spread).
-                local add = layer == 3 and 2.8 or (layer == 2 and 2.2 or 1.6)
-                bins[bin] = min(maxPileH, bins[bin] + add)
-                landed = true
-                break
+        local meltY = pMeltY[i]
+        if layer == 1 then
+          -- Far background specks decay/melt in the upper-to-mid sky and never collide with UI boxes
+          if ny <= meltY then
+            SpawnSnowflake(i, false)
+          else
+            pX[i] = nx
+            pY[i] = ny
+            local rot = pRot[i] + pRotV[i] * dt
+            pRot[i] = rot
+            local tex = pTex[i]
+            local sz = pSize[i]
+            local a = pAlpha[i]
+            local fSpan = pFadeSpan[i]
+            if fSpan > 0 and ny < meltY + fSpan then
+              local fade = Clamp((ny - meltY) / fSpan, 0, 1)
+              a = a * fade
+              sz = sz * (0.65 + 0.35 * fade)
+            end
+            local half = sz * 0.5
+            tex:SetSize(sz, sz)
+            tex:SetAlpha(a)
+            tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", nx - half, ny - half)
+            SetTexRot(tex, rot)
+          end
+        else
+          local landed = false
+          for c = 1, maxBoxes do
+            local cap = capPool[c]
+            if cap.visible and pLastBox[i] ~= c and nx >= cap.left and nx <= cap.right then
+              local span = cap.right - cap.left
+              local u = (nx - cap.left) / span
+              local bin = floor(u * binsN) + 1
+              if bin < 1 then bin = 1 elseif bin > binsN then bin = binsN end
+              local bins = cap.bins
+              local baseY = CapBaseY(cap, u * 2 - 1)
+              local surfaceY = baseY + bins[bin]
+              if oldY >= baseY - 4 and ny <= surfaceY then
+                pLastBox[i] = c
+                local catchProb = SNOW_LAYER_CATCH[layer] or 0.50
+                if bins[bin] > maxPileH * 0.78 then catchProb = catchProb * 0.30 end
+                if random() < catchProb then
+                  -- True hit-driven buildup: add snow directly to the exact hit bin (no flat global spread).
+                  local add = layer == 3 and 2.8 or 2.2
+                  bins[bin] = min(maxPileH, bins[bin] + add)
+                  landed = true
+                  break
+                end
               end
             end
           end
-        end
 
-        if landed or ny < -16 then
-          SpawnSnowflake(i, false)
-        else
-          pX[i] = nx
-          pY[i] = ny
-          local rot = pRot[i] + pRotV[i] * dt
-          pRot[i] = rot
-          local tex = pTex[i]
-          local half = pSize[i] * 0.5
-          tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", nx - half, ny - half)
-          SetTexRot(tex, rot)
-          if layer == 3 then
-            tex:SetAlpha(pAlpha[i] * (0.86 + 0.14 * sin(ph * 2.2)))
+          if landed or ny < meltY then
+            SpawnSnowflake(i, false)
+          else
+            pX[i] = nx
+            pY[i] = ny
+            local rot = pRot[i] + pRotV[i] * dt
+            pRot[i] = rot
+            local tex = pTex[i]
+            local half = pSize[i] * 0.5
+            tex:SetPoint("BOTTOMLEFT", ov, "BOTTOMLEFT", nx - half, ny - half)
+            SetTexRot(tex, rot)
+            if layer == 3 then
+              tex:SetAlpha(pAlpha[i] * (0.88 + 0.12 * sin(ph * 1.8)))
+            end
           end
         end
       end
     end
   end
 
+  -- Guarantee reliable lens drop cadence even when no near bokeh flake happened to cross the mid-band
+  if dropsEnabled and S.dripCooldown <= -1.2 then
+    if TrySpawnDrip(screenW * (0.10 + random() * 0.80), screenH * (0.38 + random() * 0.48)) then
+      S.dripCooldown = 5.0 + random() * 5.0
+    else
+      S.dripCooldown = 1.5
+    end
+  end
+
   if dropsEnabled then StepDrips(dt) end
+  StepUIDrips(dt, inten)
+  StepFrost(dt, inten, gustX)
 
   local pLife, pMaxLife = P.life, P.maxLife
   for i = CFG.BURST_START, CFG.MAX_PARTICLES do
@@ -2422,6 +2880,9 @@ local function StepSnow(dt, inten, windX, gustX)
   for c = 1, maxBoxes do
     local cap = capPool[c]
     if cap.visible then
+      if cap.disturbTimer > 0 then
+        cap.disturbTimer = max(0, cap.disturbTimer - dt)
+      end
       local bins = cap.bins
       for k = 1, binsN do tmpBins[k] = 0 end
 
@@ -2613,35 +3074,47 @@ local function SafePlayerFacing()
   return ok and SafeNum(f) or nil
 end
 
--- Gently brushes snow/cinders off the Compass bar while the player walks or turns (zero frame movement/vibration).
+-- Brushes snow/cinders off the Compass bar after sustained deliberate walking (>=0.55s at speed > 1.2)
+-- or an intentional >=35 deg heading turn, with a 1.2s cooldown and guaranteed breakup snow-puffs (zero frame vibration).
 local function StepWalkClear(dt)
-  S.walkTimer = S.walkTimer + dt
-  if S.walkTimer >= 0.2 then
-    local elapsed = S.walkTimer
-    S.walkTimer = 0
-    S.walkSpeed = SafePlayerSpeed()
-    local f = SafePlayerFacing()
-    if f ~= nil and S.lastFacing ~= nil then
+  local spd = SafePlayerSpeed()
+  local f = SafePlayerFacing()
+  local absYaw = 0
+  if f ~= nil then
+    if S.lastFacing ~= nil then
       local diff = f - S.lastFacing
       if diff > 3.14159265 then diff = diff - 6.2831853
       elseif diff < -3.14159265 then diff = diff + 6.2831853 end
-      S.turnRate = abs(diff) / elapsed
-    else
-      S.turnRate = 0
+      absYaw = abs(diff)
     end
     S.lastFacing = f
+  else
+    S.lastFacing = nil
   end
 
-  local moveFactor = 0
-  if S.walkSpeed > 0.5 then
-    moveFactor = Clamp(S.walkSpeed / 7.0, 0.25, 2.2)
-  elseif S.turnRate > 0.6 then
-    moveFactor = Clamp(S.turnRate / 3.0, 0.15, 0.9)
+  if S.walkCooldown > 0 then
+    S.walkCooldown = max(0, S.walkCooldown - dt)
   end
-  if moveFactor <= 0 then
-    S.walkBurstAccum = 0
-    return
+
+  if spd > CFG.WALK_SPEED_MIN then
+    S.walkMoveAccum = S.walkMoveAccum + dt
+  else
+    S.walkMoveAccum = 0
   end
+
+  if absYaw > 0.015 then
+    S.walkTurnAccum = S.walkTurnAccum + absYaw
+    S.walkIdleGrace = 0.25
+  elseif S.walkIdleGrace > 0 then
+    S.walkIdleGrace = max(0, S.walkIdleGrace - dt)
+  else
+    S.walkTurnAccum = 0
+  end
+
+  if S.walkCooldown > 0 then return end
+  local byWalk = (S.walkMoveAccum >= CFG.WALK_HOLD_SEC)
+  local byTurn = (S.walkTurnAccum >= CFG.WALK_TURN_RAD)
+  if not (byWalk or byTurn) then return end
 
   local compassCap
   for c = 1, CFG.MAX_BOXES do
@@ -2651,43 +3124,39 @@ local function StepWalkClear(dt)
       break
     end
   end
-  if not compassCap or compassCap.total <= 0.05 then return end
-
+  if not compassCap then return end
   local isCinder = (S.activeEffect == "cinders")
+  if not isCinder and compassCap.total <= 0.1 and (compassCap.frost + compassCap.gustFrost) <= 0.05 then return end
+
+  local dropFrac = byWalk and Clamp(0.48 + (spd / 7.0) * 0.16, 0.48, 0.68) or 0.40
+  local puffs = byWalk and 9 or 7
+  if isCinder or compassCap.total > 0.1 then
+    SpawnBreakupPuffs(compassCap, puffs, byWalk and 0.85 or 0.65, isCinder)
+  end
+
   local bins = compassCap.bins
-  local binsN = CFG.BINS
-  local shedBase = (0.45 + 1.35 * moveFactor) * dt
-  local shedFrac = 0.35 * moveFactor * dt
-  local snowyCount = 0
-  for k = 1, binsN do
+  for k = 1, CFG.BINS do
     local h = bins[k]
     if h > 0 then
-      if h > CFG.MIN_RENDER_H then snowyCount = snowyCount + 1 end
-      local nh = h - shedBase - h * shedFrac
+      local nh = h * (1 - dropFrac)
       if nh < CFG.MIN_RENDER_H then nh = 0 end
       bins[k] = nh
     end
   end
 
-  if snowyCount > 0 then
-    S.walkBurstAccum = S.walkBurstAccum + dt * (3.0 + 5.0 * moveFactor)
-    local span = compassCap.right - compassCap.left
-    while S.walkBurstAccum >= 1.0 do
-      S.walkBurstAccum = S.walkBurstAccum - 1.0
-      local pick = random(1, binsN)
-      for step = 0, binsN - 1 do
-        local idx = ((pick + step - 1) % binsN) + 1
-        if bins[idx] > 0 then
-          local u = (idx - 0.5) / binsN
-          local cx = compassCap.left + u * span
-          local baseY = CapBaseY(compassCap, u * 2 - 1)
-          LaunchBurst(cx, baseY + bins[idx] * 0.45, 0.42 + 0.22 * moveFactor, isCinder)
-          break
-        end
-      end
-    end
+  if not isCinder then
+    compassCap.frost = compassCap.frost * 0.55
+    if compassCap.frost < 0.03 then compassCap.frost = 0 end
+    compassCap.gustFrost = compassCap.gustFrost * 0.40
+    if compassCap.gustFrost < 0.03 then compassCap.gustFrost = 0 end
+    compassCap.disturbTimer = 3.5
   end
+
   RenderCap(compassCap)
+  RenderCapFrost(compassCap)
+  S.walkCooldown = CFG.WALK_COOLDOWN
+  S.walkMoveAccum = 0
+  S.walkTurnAccum = 0
 end
 
 -- Zero-allocation per-frame physics step for snowfall, snow dunes, wind gusts, screen-glass drips, bursts, and cinders.
@@ -2747,20 +3216,35 @@ local function EnsureBuilt()
     P.size[i], P.phase[i], P.freq[i], P.amp[i] = 8, 0, 1, 10
     P.rot[i], P.rotV[i] = 0, 0
     P.life[i], P.maxLife[i], P.alpha[i] = 0, 1, 1
+    P.meltY[i], P.fadeSpan[i] = -16, 0
     P.lastBox[i] = 0
   end
 
   for d = 1, CFG.MAX_DRIPS do
     local tex = ov:CreateTexture(nil, "OVERLAY", nil, 2)
-    tex:SetSize(12, 24)
+    tex:SetSize(14, 28)
     SetTexArt(tex, TEX_DROP, 0.94, 0.98, 1.00, "BLEND")
     tex:ClearAllPoints()
     SetTexShown(tex, false)
     D.tex[d] = tex
     D.active[d] = false
-    D.x[d], D.y[d], D.vy[d] = 0, 0, 0
-    D.age[d], D.maxAge[d], D.pauseDur[d] = 0, 3, 0.4
-    D.baseW[d], D.alpha[d] = 12, 0.72
+    D.x[d], D.y[d], D.startY[d], D.vy[d] = 0, 0, 0, 0
+    D.age[d], D.maxAge[d], D.bloomDur[d], D.holdDur[d], D.slideDist[d] = 0, 5, 0.3, 0.7, 110
+    D.baseW[d], D.alpha[d] = 14, 0.80
+  end
+
+  for u = 1, CFG.MAX_UI_DRIPS do
+    local tex = ov:CreateTexture(nil, "OVERLAY", nil, 1)
+    tex:SetSize(7, 14)
+    SetTexArt(tex, TEX_DROP, 0.90, 0.97, 1.00, "BLEND")
+    tex:ClearAllPoints()
+    SetTexShown(tex, false)
+    U.tex[u] = tex
+    U.active[u] = false
+    U.x[u], U.y[u], U.startY[u], U.vy[u] = 0, 0, 0, 0
+    U.age[u], U.hangDur[u], U.fallDist[u] = 0, 0.5, 65
+    U.baseW[u], U.alpha[u] = 7, 0.80
+    U.capIdx[u], U.uPos[u] = 0, 0.5
   end
 
   for c = 1, CFG.MAX_BOXES do
@@ -2775,6 +3259,17 @@ local function EnsureBuilt()
       SetTexShown(t, false)
       tex[s] = t
     end
+    local frostL = ov:CreateTexture(nil, "ARTWORK", nil, 1)
+    SetTexArt(frostL, TEX_FROST, 0.84, 0.94, 1.00, "BLEND")
+    SetTexQuad(frostL, 0, 1, 0, 1)
+    frostL:ClearAllPoints()
+    SetTexShown(frostL, false)
+    local frostR = ov:CreateTexture(nil, "ARTWORK", nil, 1)
+    SetTexArt(frostR, TEX_FROST, 0.84, 0.94, 1.00, "BLEND")
+    SetTexQuad(frostR, 1, 0, 0, 1)
+    frostR:ClearAllPoints()
+    SetTexShown(frostR, false)
+
     capPool[c] = {
       boxId = nil,
       left = 0,
@@ -2789,6 +3284,13 @@ local function EnsureBuilt()
       source = "registered",
       lastShakeAt = nil,
       total = 0,
+      maxBin = 0,
+      disturbTimer = 0,
+      frost = 0,
+      gustFrost = 0,
+      gustFrostTarget = 0,
+      frostL = frostL,
+      frostR = frostR,
       seed = c * 1.73,
       bins = bins,
       tex = tex,
@@ -2809,16 +3311,25 @@ local function AttachShakeListener()
   end
 end
 
--- Hides all particles, drips, and caps and stops OnUpdate cleanly.
+-- Hides all particles, screen drips, UI drips, frost corners, and caps and stops OnUpdate cleanly.
 local function StopSimulation()
   S.activeEffect = "none"
+  S.isColdZone = false
   S.ambientCount = 0
   S.prevLeftDown = false
   S.prevRightDown = false
-  S.walkTimer = 0.2
-  S.walkSpeed = 0
-  S.turnRate = 0
-  S.walkBurstAccum = 0
+  S.walkCooldown = 0
+  S.walkMoveAccum = 0
+  S.walkTurnAccum = 0
+  S.walkIdleGrace = 0
+  S.lastFacing = nil
+  S.gustTimer = 4.5
+  S.gustAge = 0
+  S.gustDur = 0
+  S.gustX = 0
+  S.windX = 0
+  S.gustSeq = 0
+  S.lastFrostGustSeq = 0
   if not S.built then return end
   S.overlay:SetScript("OnUpdate", nil)
   for i = 1, CFG.MAX_PARTICLES do
@@ -2826,6 +3337,7 @@ local function StopSimulation()
     SetTexShown(P.tex[i], false)
   end
   ClearAllDrips()
+  ClearAllUIDrips()
   ClearAllCaps()
   S.overlay:Hide()
 end
@@ -2847,10 +3359,14 @@ function Weather.Refresh()
   local targetCount = floor(Clamp(84 * db.intensity, 28, CFG.AMBIENT_MAX) + 0.5)
   local switching = want ~= S.activeEffect
   S.activeEffect = want
+  S.isColdZone = (want == "snow") and IsColdSnowZone() or false
 
   if switching then
     ClearAllCaps()
     ClearAllDrips()
+    ClearAllUIDrips()
+    S.dripCooldown = 2.5
+    S.uiDripTimer = 0.8
     ConfigureCapArt(want == "cinders")
     for i = CFG.BURST_START, CFG.MAX_PARTICLES do
       P.active[i] = false
@@ -2976,16 +3492,70 @@ function Weather.Frame()
   return S.overlay
 end
 
--- Returns activeEffect, activeAmbientCount, activeBurstCount, totalSnowAcrossBoxes, activeDripCount.
+-- Returns activeEffect, activeAmbientCount, activeBurstCount, totalSnowAcrossBoxes, activeDripCount, activeUIDripCount.
 function Weather.Stats()
-  local amb, burst, snow, drips = 0, 0, 0, 0
+  local amb, burst, snow, drips, uiDrips = 0, 0, 0, 0, 0
   if S.built then
     for i = 1, CFG.AMBIENT_MAX do if P.active[i] then amb = amb + 1 end end
     for i = CFG.BURST_START, CFG.MAX_PARTICLES do if P.active[i] then burst = burst + 1 end end
     for c = 1, CFG.MAX_BOXES do snow = snow + capPool[c].total end
     for d = 1, CFG.MAX_DRIPS do if D.active[d] then drips = drips + 1 end end
+    for u = 1, CFG.MAX_UI_DRIPS do if U.active[u] then uiDrips = uiDrips + 1 end end
   end
-  return S.activeEffect, amb, burst, snow, drips
+  return S.activeEffect, amb, burst, snow, drips, uiDrips
+end
+
+-- Returns per-layer active snow particle counts, size bounds, and lowest far-layer Y (diagnostics/tests only).
+function Weather.LayerStats()
+  local c1, c2, c3 = 0, 0, 0
+  local min1, max1, minY1 = 1e9, 0, 1e9
+  local min2, max2 = 1e9, 0
+  local min3, max3 = 1e9, 0
+  if S.built then
+    for i = 1, S.ambientCount do
+      if P.active[i] and P.kind[i] == 0 then
+        local l, sz, y = P.layer[i], P.size[i], P.y[i]
+        if l == 1 then
+          c1 = c1 + 1
+          if sz < min1 then min1 = sz end
+          if sz > max1 then max1 = sz end
+          if y < minY1 then minY1 = y end
+        elseif l == 2 then
+          c2 = c2 + 1
+          if sz < min2 then min2 = sz end
+          if sz > max2 then max2 = sz end
+        else
+          c3 = c3 + 1
+          if sz < min3 then min3 = sz end
+          if sz > max3 then max3 = sz end
+        end
+      end
+    end
+  end
+  return c1, c2, c3, min1, max1, minY1, min2, max2, min3, max3
+end
+
+-- Returns current corner frost level (0..0.85) on boxId (diagnostics/tests only).
+function Weather.BoxFrost(boxId)
+  if not S.built then return 0 end
+  for c = 1, CFG.MAX_BOXES do
+    local cap = capPool[c]
+    if cap.boxId == boxId and cap.visible then
+      return Clamp(cap.frost + cap.gustFrost, 0, 0.85)
+    end
+  end
+  return 0
+end
+
+-- Returns count of active underside UI element melting drips (diagnostics/tests only).
+function Weather.UIDripCount()
+  local n = 0
+  if S.built then
+    for u = 1, CFG.MAX_UI_DRIPS do
+      if U.active[u] then n = n + 1 end
+    end
+  end
+  return n
 end
 
 -- Returns counts of active snowflake variants (1..4) and swirling faster flakes (diagnostics/tests only).
@@ -3016,10 +3586,11 @@ function Weather.DebugPrint(sayFn)
       if capPool[c].visible and capPool[c].boxId then count = count + 1 end
     end
   end
-  say(string.format("  weather: mode=%s active=%s intensity=%d%% pauseCombat=%s gameUI=%s towns=%s drops=%s activeBoxes=%d",
+  say(string.format("  weather: mode=%s active=%s intensity=%d%% pauseCombat=%s gameUI=%s towns=%s drops=%s frost=%s activeBoxes=%d",
     db.mode, S.activeEffect, floor(db.intensity * 100 + 0.5),
     db.pauseCombat and "on" or "off", db.includeGameUI and "on" or "off",
-    db.snowInTowns and "on" or "off", db.screenDrops and "on" or "off", count))
+    db.snowInTowns and "on" or "off", db.screenDrops and "on" or "off",
+    db.frostEffects and "on" or "off", count))
   if count == 0 then
     say("  boxes: none")
     return

@@ -7,7 +7,7 @@ local _, ns = ...
 --   Kit.Ids() built-in and saved themes with live suite preview) plus Match All Grand Addons,
 --   Grand Minimap Button, and Live Preview In The Game checkboxes.
 -- - Page 3: Ambient Weather quick presets (Off / Snowy Zones Only / Snowy Zones + Towns) and fine toggles
---   (Snow in Towns, Screen-Glass Snowdrops, Include Game & Other UI, Pause in Combat).
+--   (Snow in Towns, Screen-Glass Snowdrops, UI Frost & Rime, Include Game & Other UI, Pause in Combat).
 -- Auto-opens once after PLAYER_LOGIN when GrandCreatorKitDB.installed is false (deferred out of combat),
 -- never re-pops once completed or skipped, and can be reopened anytime via /gcre setup, /gck setup,
 -- /gcreate setup, or the Setup button. Skip reverts any live preview without overwriting saved settings.
@@ -40,7 +40,8 @@ local state = {
   livePreview = true,
   weatherMode = "auto",
   snowInTowns = false,
-  screenDrops = false,
+  screenDrops = true,
+  frostEffects = true,
   includeGameUI = true,
   pauseCombat = true,
 }
@@ -294,6 +295,7 @@ RefreshWizard = function()
   frame.chkLive:SetChecked(state.livePreview)
   frame.chkTowns:SetChecked(state.snowInTowns)
   frame.chkDrops:SetChecked(state.screenDrops)
+  frame.chkFrost:SetChecked(state.frostEffects)
   frame.chkGameUI:SetChecked(state.includeGameUI)
   frame.chkPauseCombat:SetChecked(state.pauseCombat)
 
@@ -317,6 +319,7 @@ local function LoadCurrentState()
     state.weatherMode = ns.Weather.Mode()
     state.snowInTowns = ns.Weather.SnowInTowns()
     state.screenDrops = ns.Weather.ScreenDrops()
+    state.frostEffects = ns.Weather.FrostEffects()
     state.includeGameUI = ns.Weather.IncludeGameUI()
     state.pauseCombat = ns.Weather.PauseCombat()
   end
@@ -350,6 +353,7 @@ local function FinishWizard()
     ns.Weather.SetIncludeGameUI(state.includeGameUI)
     ns.Weather.SetSnowInTowns(state.snowInTowns)
     ns.Weather.SetScreenDrops(state.screenDrops)
+    ns.Weather.SetFrostEffects(state.frostEffects)
     ns.Weather.SetMode(state.weatherMode)
   end
   if ns.Draft and ns.Draft.theme then ns.Draft.Load(state.themeId) end
@@ -644,28 +648,33 @@ local function BuildPage3(f)
   local rule = p:CreateTexture(nil, "ARTWORK")
   rule:SetPoint("TOPLEFT", 24, -140); rule:SetSize(WIDTH - 48, 1); rule:SetColorTexture(unpack(W.RULE))
 
-  f.chkTowns = MakeWizardCheck(p, LocKey("Snow in Towns"), 24, -156, WIDTH - 48, function(on)
+  f.chkTowns = MakeWizardCheck(p, LocKey("Snow in Towns"), 24, -150, WIDTH - 48, function(on)
     state.snowInTowns = on
     if on and state.weatherMode == "off" then state.weatherMode = "auto" end
   end)
   W.Tip(f.chkTowns, "Snow in Towns", "Also enables ambient snow while resting or inside major cities and towns when Weather Mode is Auto.")
 
-  f.chkDrops = MakeWizardCheck(p, LocKey("Screen-Glass Snowdrops"), 24, -192, WIDTH - 48, function(on)
+  f.chkDrops = MakeWizardCheck(p, LocKey("Screen-Glass Snowdrops"), 24, -180, WIDTH - 48, function(on)
     state.screenDrops = on
   end)
   W.Tip(f.chkDrops, "Screen-Glass Snowdrops", "Occasionally lets foreground snowflakes melt into glossy droplets that pause and drip down the screen glass.")
 
-  f.chkGameUI = MakeWizardCheck(p, LocKey("Include Game & Other UI"), 24, -228, WIDTH - 48, function(on)
+  f.chkFrost = MakeWizardCheck(p, LocKey("UI Frost & Rime"), 24, -210, WIDTH - 48, function(on)
+    state.frostEffects = on
+  end)
+  W.Tip(f.chkFrost, "UI Frost & Rime", "Builds icy frost along the upper corners of UI frames in cold snowy regions and during wind gusts.")
+
+  f.chkGameUI = MakeWizardCheck(p, LocKey("Include Game & Other UI"), 24, -240, WIDTH - 48, function(on)
     state.includeGameUI = on
   end)
   W.Tip(f.chkGameUI, "Include Game & Other UI", "Lets snow and embers settle on visible game and third-party UI frames (chat, action bars, quest tracker, unit frames and minimap) and shake off chat when you type. Grand Radar is always excluded.")
 
-  f.chkPauseCombat = MakeWizardCheck(p, LocKey("Pause in Combat"), 24, -264, WIDTH - 48, function(on)
+  f.chkPauseCombat = MakeWizardCheck(p, LocKey("Pause in Combat"), 24, -270, WIDTH - 48, function(on)
     state.pauseCombat = on
   end)
   W.Tip(f.chkPauseCombat, "Pause in Combat", "Pauses and hides ambient weather particles automatically while you are in combat.")
 
-  local note = MakeText(p, LocKey("Grand Radar is always excluded from weather effects. You can reopen this setup anytime with /gcre setup."), 24, -314, WIDTH - 48, 11, "", { 0.65, 0.72, 0.80 })
+  local note = MakeText(p, LocKey("Grand Radar is always excluded from weather effects. You can reopen this setup anytime with /gcre setup."), 24, -312, WIDTH - 48, 11, "", { 0.65, 0.72, 0.80 })
   note:SetJustifyH("LEFT")
 end
 
