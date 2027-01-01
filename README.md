@@ -26,7 +26,7 @@ Grand Creator Kit makes themes for **Grand Compass HUD**, **Grand Navigator**, *
 
 1. Copy `GrandCreatorKit` into `World of Warcraft\_forever_\Interface\AddOns\` and restart the game client.
 2. Enable **Grand Creator Kit** on the character select screen's AddOns list.
-3. Open it with `/gcre` or `/grandcreator`, from the shared **Grand Minimap Button**, from the Addon Compartment menu, or with the **Create Themes** button beside any Grand addon's theme picker.
+3. Open it with `/gcre`, `/grandcreator`, `/gck`, or `/gcreate` (append `setup` to reopen the first-run setup wizard), from the shared **Grand Minimap Button**, from the Addon Compartment menu, or with the **Create Themes** button beside any Grand addon's theme picker.
 4. Run `/gdebug` for a concise status of every installed Grand addon (`/gdebug creator` for Creator Kit details, `/gdebug weather` for ambient weather box diagnostics).
 
 ## Making a theme
@@ -81,7 +81,7 @@ All six standalone addons for WoW Forever share the 24 built-in themes, **Match 
 | `Weather.lua` | Optional zone-aware ambient snow, ashes & cinders, snowbanks, screen droplets, and shake-off effects |
 | `Widgets.lua` | UI controls |
 | `Preview.lua` | Built-in preview panel (compass bar, XP tooltip, alert card, radar map) |
-| `Window.lua` | Main window, slash commands (`/gcre`, `/grandcreator`), and options page |
+| `Window.lua` | Main window, slash commands (`/gcre`, `/grandcreator`, `/gck`, `/gcreate`), and options page |
 | `Locales/` | Language choice and translation files for all 9 languages |
 
 ---

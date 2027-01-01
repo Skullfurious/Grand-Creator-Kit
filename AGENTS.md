@@ -5,13 +5,13 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
-- Latest: upgraded `Weather.lua` to use WoW Forever 16001 HUD Edit Mode bounding boxes (`EditModeManagerFrame.registeredSystemFrames`, paused while Edit Mode is open, with chat-above-tabs/Selection alignment, trimmed action bars, native Damage Meter, live-gated unit/group/cast frames, strict ghost/Radar exclusion, and Grand-box deduplication), added zero-hook click-to-shake on any active UI element (`IsMouseButtonDown` + `GetCursorPosition` with 0.15s per-box cooldown), and added smooth walking/turning snow brush-off on `"compass.bar"` with zero frame vibration; previous change added the 2-page first-run setup installer (`Install.lua`, `/gcre setup`, Setup button) and Weather v2 sprite/dune/dome/towns/drops overhaul.
+- Latest: added `/gck` and `/gcreate` slash command aliases alongside `/gcre` and `/grandcreator` (`SLASH_GRANDCREATORKIT1..4`); previously upgraded `Weather.lua` to use WoW Forever 16001 HUD Edit Mode bounding boxes (`EditModeManagerFrame.registeredSystemFrames`, paused while Edit Mode is open, with chat-above-tabs/Selection alignment, trimmed action bars, native Damage Meter, live-gated unit/group/cast frames, strict ghost/Radar exclusion, and Grand-box deduplication), added zero-hook click-to-shake on any active UI element (`IsMouseButtonDown` + `GetCursorPosition` with 0.15s per-box cooldown), and added smooth walking/turning snow brush-off on `"compass.bar"` with zero frame vibration.
 - **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
 
-- Commands: `/gcre`, `/grandcreator` (`/gcre setup` opens the setup wizard; plus shared `/gdebug` / `/gdebug creator` / `/gdebug weather`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`, `installed`). Licence: GPL-3.0-or-later.
+- Commands: `/gcre`, `/grandcreator`, `/gck`, `/gcreate` (append `setup` to open the setup wizard; plus shared `/gdebug` / `/gdebug creator` / `/gdebug weather`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`, `installed`). Licence: GPL-3.0-or-later.
 - Version: `## Version` in the TOC and `ns.version` in `Core.lua`.
 - Globals: `GrandCreatorKit` (`Themes()`, `Register(client)`, `Open(id)`) and `GrandCreatorKit_Click` for the addon list.
 
