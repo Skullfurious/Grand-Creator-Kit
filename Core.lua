@@ -15,6 +15,7 @@ ns.ADDONS = {
   { id = "GrandNotifier", title = "Grand Notifier" },
   { id = "GrandRadar", title = "Grand Radar" },
   { id = "GrandSpotlight", title = "Grand Spotlight" },
+  { id = "GrandWeatherUI", title = "Grand Weather UI" },
 }
 
 local clients = {} -- id -> what the addon passed to Register
@@ -85,7 +86,8 @@ frame:SetScript("OnEvent", function(_, event, name)
   if type(GrandCreatorKitDB) ~= "table" then GrandCreatorKitDB = {} end
   ns.db = GrandCreatorKitDB
   Defaults(ns.db, { themes = {}, copied = {}, live = true })
-  if ns.Weather then ns.Weather.EnsureDB() end
+  -- ns.db.weather holds the weather settings of version 0.1.1 and before. Weather is a separate addon now, Grand Weather UI,
+  -- which copies them when it first runs. They stay here untouched, so that also works long after this update.
   ns.ApplyLocale()
   if ns.RegisterCreatorSettings then ns.RegisterCreatorSettings() end
   ns.RegisterOptions()
@@ -107,12 +109,11 @@ local function DebugStatus()
   end
   local clients = 0
   ns.EachClient(function() clients = clients + 1 end)
-  local wInfo = ns.Weather and (ns.Weather.Mode() .. "/" .. ns.Weather.ActiveEffect()) or "off"
-  return string.format("v%s | window=%s | savedThemes=%d | clients=%d | matchAll=%s | weather=%s",
-    tostring(ns.version), ns.IsOpen and ns.IsOpen() and "open" or "closed", saved, clients, Kit.Linked() and "on" or "off", wInfo)
+  return string.format("v%s | window=%s | savedThemes=%d | clients=%d | matchAll=%s",
+    tostring(ns.version), ns.IsOpen and ns.IsOpen() and "open" or "closed", saved, clients, Kit.Linked() and "on" or "off")
 end
 
--- Detailed chat breakdown for /gdebug creator and /gdebug weather.
+-- Detailed chat breakdown for /gdebug creator.
 local function DebugDetail()
   local names, themes = {}, {}
   ns.EachClient(function(c) names[#names + 1] = c.title or c.id end)
@@ -127,13 +128,12 @@ local function DebugDetail()
   say("|cffd9bf4d[Grand Creator Kit]|r " .. DebugStatus())
   say("  clients: " .. (#names > 0 and table.concat(names, ", ") or "none")
     .. " | saved: " .. (#themes > 0 and table.concat(themes, ", ") or "none"))
-  if ns.Weather and ns.Weather.DebugPrint then ns.Weather.DebugPrint(say) end
 end
 
 Kit.RegisterDebug("creator", {
   title = "Grand Creator Kit",
   order = 60,
-  aliases = { "cre", "gcre", "kit", "weather" },
+  aliases = { "cre", "gcre", "kit" },
   status = DebugStatus,
   detail = DebugDetail,
 })

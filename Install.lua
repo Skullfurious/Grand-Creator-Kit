@@ -1,13 +1,11 @@
 local _, ns = ...
 
--- First-run 3-page setup wizard for Grand Creator Kit.
+-- First-run 2-page setup wizard for Grand Creator Kit.
 -- Built in the shared style of the other Grand installers (unnamed frame, zero new globals, zero taint):
 -- - Page 1: Welcome overview cards and live reload-free Language selector.
 -- - Page 2: Theme selector (< / > arrows, name/count box, live 5-color strip, clickable swatches for all
 --   Kit.Ids() built-in and saved themes with live suite preview) plus Match All Grand Addons,
 --   Grand Minimap Button, and Live Preview In The Game checkboxes.
--- - Page 3: Ambient Weather quick presets (Off / Snowy Zones Only / Snowy Zones + Towns) and fine toggles
---   (Snow in Towns, Screen-Glass Snowdrops, UI Frost & Rime, Include Game & Other UI, Pause in Combat).
 -- Auto-opens once after PLAYER_LOGIN when GrandCreatorKitDB.installed is false (deferred out of combat),
 -- never re-pops once completed or skipped, and can be reopened anytime via /gcre setup, /gck setup,
 -- /gcreate setup, or the Setup button. Skip reverts any live preview without overwriting saved settings.
@@ -18,7 +16,7 @@ local Install = {}
 ns.Install = Install
 
 local WIDTH, HEIGHT = 560, 490
-local STEPS = 3
+local STEPS = 2
 local MAX_SWATCHES = 48
 local SWATCHES_PER_ROW = 24
 local PANEL_BG = { 0.06, 0.06, 0.07 }
@@ -38,12 +36,6 @@ local state = {
   matchAll = true,
   hubShown = true,
   livePreview = true,
-  weatherMode = "auto",
-  snowInTowns = false,
-  screenDrops = true,
-  frostEffects = true,
-  includeGameUI = true,
-  pauseCombat = true,
 }
 
 -- Safely checks whether the player is in combat lockdown.
@@ -191,7 +183,7 @@ local function SyncThemeSwatches(acRead)
   end
 end
 
--- Repaints themed frame decor, step dots, theme selector display, swatches, and active weather preset.
+-- Repaints themed frame decor, step dots, theme selector display and swatches.
 local function PaintWizard()
   if not frame then return end
   local flat = Kit.Flat(Kit.Theme(state.themeId) or Kit.Builtin(Kit.DEFAULT))
@@ -205,7 +197,6 @@ local function PaintWizard()
   if frame.title then frame.title:SetTextColor(acRead[1], acRead[2], acRead[3], 1) end
   if frame.welcomeTitle then frame.welcomeTitle:SetTextColor(acRead[1], acRead[2], acRead[3], 1) end
   if frame.p2Heading then frame.p2Heading:SetTextColor(acRead[1], acRead[2], acRead[3], 1) end
-  if frame.p3Heading then frame.p3Heading:SetTextColor(acRead[1], acRead[2], acRead[3], 1) end
   if frame.cardNums then
     for _, num in ipairs(frame.cardNums) do num:SetTextColor(acRead[1], acRead[2], acRead[3], 1) end
   end
@@ -250,27 +241,6 @@ local function PaintWizard()
     end
   end
   SyncThemeSwatches(acRead)
-
-  -- Highlight matching weather preset card
-  if frame.presetBtns then
-    local activePreset
-    if state.weatherMode == "off" then
-      activePreset = "off"
-    elseif state.weatherMode == "auto" and not state.snowInTowns then
-      activePreset = "zones"
-    elseif state.weatherMode == "auto" and state.snowInTowns then
-      activePreset = "towns"
-    end
-    for _, btn in ipairs(frame.presetBtns) do
-      local sel = btn.presetId == activePreset
-      btn.sel:SetShown(sel)
-      if sel then
-        btn.border:SetColorTexture(acRead[1], acRead[2], acRead[3], 1)
-      else
-        btn.border:SetColorTexture(0.45, 0.40, 0.30, 0.65)
-      end
-    end
-  end
 end
 
 -- Synchronizes wizard checkboxes, page visibility, step badge, language label, and navigation buttons.
@@ -279,7 +249,6 @@ RefreshWizard = function()
   frame.step:SetText(format(L["Step %d of %d"], currentPage, STEPS))
   frame.page1:SetShown(currentPage == 1)
   frame.page2:SetShown(currentPage == 2)
-  frame.page3:SetShown(currentPage == 3)
 
   frame.back:SetEnabled(currentPage > 1)
   frame.next:SetShown(currentPage < STEPS)
@@ -293,11 +262,6 @@ RefreshWizard = function()
   frame.chkMatch:SetChecked(state.matchAll)
   frame.chkHub:SetChecked(state.hubShown)
   frame.chkLive:SetChecked(state.livePreview)
-  frame.chkTowns:SetChecked(state.snowInTowns)
-  frame.chkDrops:SetChecked(state.screenDrops)
-  frame.chkFrost:SetChecked(state.frostEffects)
-  frame.chkGameUI:SetChecked(state.includeGameUI)
-  frame.chkPauseCombat:SetChecked(state.pauseCombat)
 
   FitWelcomeTitle()
   PaintWizard()
@@ -315,14 +279,6 @@ local function LoadCurrentState()
   state.matchAll = Kit.Linked() and true or false
   state.hubShown = Kit.HubShown() and true or false
   state.livePreview = ns.db and ns.db.live ~= false or true
-  if ns.Weather then
-    state.weatherMode = ns.Weather.Mode()
-    state.snowInTowns = ns.Weather.SnowInTowns()
-    state.screenDrops = ns.Weather.ScreenDrops()
-    state.frostEffects = ns.Weather.FrostEffects()
-    state.includeGameUI = ns.Weather.IncludeGameUI()
-    state.pauseCombat = ns.Weather.PauseCombat()
-  end
 end
 
 -- Marks setup completed without overwriting saved settings and clears any temporary live preview.
@@ -333,7 +289,7 @@ local function SkipWizard()
   if frame then frame:Hide() end
 end
 
--- Persists all wizard choices, marks installed = true, and refreshes addons, draft, and weather cleanly.
+-- Persists all wizard choices, marks installed = true, and refreshes addons and draft cleanly.
 local function FinishWizard()
   CloseDropdown()
   SetLivePreview(nil)
@@ -347,14 +303,6 @@ local function FinishWizard()
   else
     Kit.SetLinked(false)
     ns.UseInAll(state.themeId)
-  end
-  if ns.Weather then
-    ns.Weather.SetPauseCombat(state.pauseCombat)
-    ns.Weather.SetIncludeGameUI(state.includeGameUI)
-    ns.Weather.SetSnowInTowns(state.snowInTowns)
-    ns.Weather.SetScreenDrops(state.screenDrops)
-    ns.Weather.SetFrostEffects(state.frostEffects)
-    ns.Weather.SetMode(state.weatherMode)
   end
   if ns.Draft and ns.Draft.theme then ns.Draft.Load(state.themeId) end
   if ns.Draft and ns.Draft.Notify then ns.Draft.Notify() end
@@ -438,36 +386,6 @@ local function MakeArrowButton(parent, symbol, x, y, dir)
   return b, fs
 end
 
--- Creates one clickable ambient weather quick-preset button on Page 3.
-local function MakePresetButton(parent, presetId, labelKey, x, y, w, h, onPick)
-  local b = CreateFrame("Button", nil, parent)
-  b:SetSize(w, h)
-  b:SetPoint("TOPLEFT", x, y)
-  b.presetId = presetId
-  b.border = b:CreateTexture(nil, "BACKGROUND", nil, -2)
-  b.border:SetPoint("TOPLEFT", -1, 1); b.border:SetPoint("BOTTOMRIGHT", 1, -1)
-  b.border:SetColorTexture(0.45, 0.40, 0.30, 0.65)
-  b.bg = b:CreateTexture(nil, "BACKGROUND", nil, -1)
-  b.bg:SetAllPoints(); b.bg:SetColorTexture(0.09, 0.09, 0.11, 0.94)
-  b.sel = b:CreateTexture(nil, "BACKGROUND", nil, 0)
-  b.sel:SetAllPoints(); b.sel:SetColorTexture(1, 0.85, 0.35, 0.18); b.sel:Hide()
-  b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-
-  b.fs = b:CreateFontString(nil, "OVERLAY")
-  ns.LocFont(b.fs, STANDARD_TEXT_FONT, 12, "")
-  b.fs:SetPoint("CENTER", 0, 0)
-  b.fs:SetWidth(w - 12)
-  b.fs:SetJustifyH("CENTER")
-  ns.LocText(b.fs, labelKey)
-  W.Fit(b.fs, w - 12)
-
-  b:SetScript("OnClick", function()
-    onPick()
-    RefreshWizard()
-  end)
-  return b
-end
-
 -- Creates a standalone localized checkbox bound directly to wizard state (does not touch DB until Finish).
 local function MakeWizardCheck(parent, labelKey, x, y, w, onChange)
   local b = CreateFrame("CheckButton", nil, parent)
@@ -506,16 +424,15 @@ local function BuildPage1(f)
   ns.LocFont(sub, STANDARD_TEXT_FONT, 12, "")
   sub:SetPoint("TOP", title, "BOTTOM", 0, -8)
   sub:SetWidth(WIDTH - 48); sub:SetJustifyH("CENTER")
-  ns.LocText(sub, "Themes and ambient weather for your Grand addons")
+  ns.LocText(sub, "Themes for your Grand addons")
   sub:SetTextColor(GREY[1], GREY[2], GREY[3])
 
   local CARDS = {
     { "1", LocKey("Look"), LocKey("Pick from all built-in and saved themes. Your Grand addons update live.") },
     { "2", LocKey("Options"), LocKey("Match all Grand addons, toggle the minimap button, and enable live preview.") },
-    { "3", LocKey("Weather"), LocKey("Add optional snow in snowy zones or towns, screen droplets, and UI snowbanks.") },
   }
-  local cw, gap = 160, 12
-  local x0 = (WIDTH - (3 * cw + 2 * gap)) / 2
+  local cw, gap = 246, 12
+  local x0 = (WIDTH - (#CARDS * cw + (#CARDS - 1) * gap)) / 2
   f.cardNums = {}
   for i, c in ipairs(CARDS) do
     local card = CreateFrame("Frame", nil, p)
@@ -618,67 +535,7 @@ local function BuildPage2(f)
   MakeText(p, LocKey("Shows your theme edits on running Grand addons while Grand Creator Kit is open."), 46, -334, WIDTH - 72, 11, "", GREY)
 end
 
--- Builds Page 3: Ambient Weather quick presets and fine toggles.
-local function BuildPage3(f)
-  local p = CreateFrame("Frame", nil, f)
-  p:SetPoint("TOPLEFT", 0, -44); p:SetPoint("BOTTOMRIGHT", 0, 58)
-  p:Hide()
-  f.page3 = p
-
-  f.p3Heading = MakePageTitle(p, LocKey("Ambient Weather"),
-    LocKey("Would you like optional snow effects in snowy zones or towns? You can change every weather setting later on the Weather tab."))
-
-  local presetGap = 12
-  local presetW = (WIDTH - 48 - 2 * presetGap) / 3
-  f.presetBtns = {
-    MakePresetButton(p, "off", LocKey("Off"), 24, -84, presetW, 38, function()
-      state.weatherMode = "off"
-      state.snowInTowns = false
-    end),
-    MakePresetButton(p, "zones", LocKey("Snowy Zones Only"), 24 + presetW + presetGap, -84, presetW, 38, function()
-      state.weatherMode = "auto"
-      state.snowInTowns = false
-    end),
-    MakePresetButton(p, "towns", LocKey("Snowy Zones + Towns"), 24 + (presetW + presetGap) * 2, -84, presetW, 38, function()
-      state.weatherMode = "auto"
-      state.snowInTowns = true
-    end),
-  }
-
-  local rule = p:CreateTexture(nil, "ARTWORK")
-  rule:SetPoint("TOPLEFT", 24, -140); rule:SetSize(WIDTH - 48, 1); rule:SetColorTexture(unpack(W.RULE))
-
-  f.chkTowns = MakeWizardCheck(p, LocKey("Snow in Towns"), 24, -150, WIDTH - 48, function(on)
-    state.snowInTowns = on
-    if on and state.weatherMode == "off" then state.weatherMode = "auto" end
-  end)
-  W.Tip(f.chkTowns, "Snow in Towns", "Also enables ambient snow while resting or inside major cities and towns when Weather Mode is Auto.")
-
-  f.chkDrops = MakeWizardCheck(p, LocKey("Screen-Glass Snowdrops"), 24, -180, WIDTH - 48, function(on)
-    state.screenDrops = on
-  end)
-  W.Tip(f.chkDrops, "Screen-Glass Snowdrops", "Lets water gather on the screen glass: a melted snowflake now and then, and many more drops in the rain. Most stay near the edges of the screen.")
-
-  f.chkFrost = MakeWizardCheck(p, LocKey("UI Frost & Rime"), 24, -210, WIDTH - 48, function(on)
-    state.frostEffects = on
-  end)
-  W.Tip(f.chkFrost, "UI Frost & Rime", "Builds icy frost on the edges of UI frames, portraits and action icons and keeps it while snow is piled on them. In ash weather, soot with a faint ember glow forms instead.")
-
-  f.chkGameUI = MakeWizardCheck(p, LocKey("Include Game & Other UI"), 24, -240, WIDTH - 48, function(on)
-    state.includeGameUI = on
-  end)
-  W.Tip(f.chkGameUI, "Include Game & Other UI", "Lets snow and embers settle on visible game and third-party UI frames (chat, action bars, quest tracker, unit frames and minimap) and shake off chat when you type. Grand Radar is always excluded.")
-
-  f.chkPauseCombat = MakeWizardCheck(p, LocKey("Pause in Combat"), 24, -270, WIDTH - 48, function(on)
-    state.pauseCombat = on
-  end)
-  W.Tip(f.chkPauseCombat, "Pause in Combat", "Pauses and hides ambient weather particles automatically while you are in combat.")
-
-  local note = MakeText(p, LocKey("Grand Radar is always excluded from weather effects. You can reopen this setup anytime with /gcre setup."), 24, -312, WIDTH - 48, 11, "", { 0.65, 0.72, 0.80 })
-  note:SetJustifyH("LEFT")
-end
-
--- Builds the unnamed 3-page setup dialog lazily on first open.
+-- Builds the unnamed 2-page setup dialog lazily on first open.
 local function Build()
   local f = CreateFrame("Frame", nil, UIParent)
   frame = f
@@ -735,7 +592,6 @@ local function Build()
 
   BuildPage1(f)
   BuildPage2(f)
-  BuildPage3(f)
 
   -- Footer navigation bar and centered step dots
   f.back = W.Button(f, "Back", 20, -(HEIGHT - 44), 100, function() Install.ShowPage(currentPage - 1) end)
@@ -762,7 +618,7 @@ local function Build()
       self:SetAlpha(self.openT)
     end
     if pageT < 1 then
-      local p = currentPage == 1 and self.page1 or currentPage == 2 and self.page2 or self.page3
+      local p = currentPage == 1 and self.page1 or self.page2
       if p then
         pageT = math.min(1, pageT + elapsed / 0.30)
         p:SetAlpha(pageT)
@@ -786,7 +642,7 @@ function Install.Frame()
   return frame
 end
 
--- Returns the active wizard page index (1 to 3).
+-- Returns the active wizard page index (1 or 2).
 function Install.Page()
   return currentPage
 end
@@ -796,19 +652,19 @@ function Install.StepCount()
   return STEPS
 end
 
--- Switches the wizard to page n (clamped to 1..3), resets page fade-in, and refreshes controls.
+-- Switches the wizard to page n (clamped to 1..2), resets page fade-in, and refreshes controls.
 function Install.ShowPage(n)
   CloseDropdown()
   currentPage = math.max(1, math.min(STEPS, tonumber(n) or 1))
   pageT = 0
   if frame then
-    local p = currentPage == 1 and frame.page1 or currentPage == 2 and frame.page2 or frame.page3
+    local p = currentPage == 1 and frame.page1 or frame.page2
     if p then p:SetAlpha(0) end
   end
   RefreshWizard()
 end
 
--- Opens the 3-page setup wizard, loading current saved settings into its working state.
+-- Opens the 2-page setup wizard, loading current saved settings into its working state.
 function Install.Open()
   if not ns.db then return end
   if not frame then Build() end

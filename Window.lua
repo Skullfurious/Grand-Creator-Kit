@@ -3,7 +3,7 @@ local _, ns = ...
 -- The window: themes at the left, their settings in the middle, a picture and the addons that use them at the right.
 local L, LocKey, Kit, Draft, W = ns.L, ns.LocKey, ns.ThemeKit, ns.Draft, ns.W
 local format = string.format
-local WIDTH, HEIGHT = 960, 684
+local WIDTH, HEIGHT = 960, 707
 local window
 
 local function Plain(v) return format("%d", v + 0.5) end
@@ -346,68 +346,19 @@ local function RadarPage(page)
     "Overlay Map Scanlines", "Draws horizontal scanlines over the live Grand Radar overlay map, independently of the general Scanlines switch.")
 end
 
-local WEATHER_MODES = { "off", "auto", "snow", "rain", "cinders" }
-local WEATHER_MODE_NAMES = {
-  off = LocKey("Off"),
-  auto = LocKey("Auto (By Zone)"),
-  snow = LocKey("Snow"),
-  rain = LocKey("Rain"),
-  cinders = LocKey("Ashes & Cinders"),
-}
-local WEATHER_ACTIVE_NAMES = {
-  none = LocKey("None"),
-  snow = LocKey("Snow"),
-  rain = LocKey("Rain"),
-  cinders = LocKey("Ashes & Cinders"),
-}
-
--- Builds the Ambient Weather settings tab inside Grand Creator Kit.
+-- The page that stands in for the weather settings, which moved to Grand Weather UI: says so, and opens that addon when it
+-- is there.
 local function WeatherPage(page)
-  W.Header(page, "Ambient Weather", 0, 0, MW)
-  local note = W.Label(page, "Optional snow, rain or drifting ashes and cinders over your UI. Snow settles along the top edge of Grand addon frames (except Grand Radar) and shakes off when you type.", 0, -28, "GameFontHighlightSmall")
-  note:SetWidth(MW); note:SetWordWrap(true); note:SetTextColor(0.75, 0.75, 0.75)
-  local mode = W.Choice(page, "Weather Mode", 0, -82, MW, WEATHER_MODES, WEATHER_MODE_NAMES, ns.Weather.Mode, function(v)
-    ns.Weather.SetMode(v)
-    W.Refresh()
-  end)
-  W.Tip(mode, "Weather Mode", "Auto follows the game's rain and snow, adds light snow in snowy zones, and shows ashes and cinders in volcanic zones. Pick Snow, Rain or Ashes & Cinders to see it anywhere, or Off to disable.")
-  W.Tip(W.Slider(page, "Intensity", 0, -112, MW, ns.WEATHER_RANGES.intensity, ns.Weather.Intensity, function(v)
-    ns.Weather.SetIntensity(v)
-    W.Refresh()
-  end, Percent, 100), "Intensity", "Controls how many ambient weather particles appear on screen.")
-  W.Tip(W.Check(page, "Pause in Combat", 0, -142, ns.Weather.PauseCombat, function(v)
-    ns.Weather.SetPauseCombat(v)
-    W.Refresh()
-  end, MW), "Pause in Combat", "Pauses and hides ambient weather particles automatically while you are in combat.")
-  W.Tip(W.Check(page, "Include Game & Other UI", 0, -168, ns.Weather.IncludeGameUI, function(v)
-    ns.Weather.SetIncludeGameUI(v)
-    W.Refresh()
-  end, MW), "Include Game & Other UI", "Lets snow and embers settle on visible game and third-party UI frames (chat, action bars, quest tracker, unit frames and minimap) and shake off chat when you type. Grand Radar is always excluded.")
-  W.Tip(W.Check(page, "Snow in Towns", 0, -194, ns.Weather.SnowInTowns, function(v)
-    ns.Weather.SetSnowInTowns(v)
-    W.Refresh()
-  end, MW), "Snow in Towns", "Also enables ambient snow while resting or inside major cities and towns when Weather Mode is Auto.")
-  W.Tip(W.Check(page, "Screen-Glass Snowdrops", 0, -220, ns.Weather.ScreenDrops, function(v)
-    ns.Weather.SetScreenDrops(v)
-    W.Refresh()
-  end, MW), "Screen-Glass Snowdrops", "Lets water gather on the screen glass: a melted snowflake now and then, and many more drops in the rain. Most stay near the edges of the screen.")
-  W.Tip(W.Check(page, "UI Frost & Rime", 0, -246, ns.Weather.FrostEffects, function(v)
-    ns.Weather.SetFrostEffects(v)
-    W.Refresh()
-  end, MW), "UI Frost & Rime", "Builds icy frost on the edges of UI frames, portraits and action icons and keeps it while snow is piled on them. In ash weather, soot with a faint ember glow forms instead.")
-  W.Tip(W.Check(page, "Follow the Game's Rain", 0, -272, ns.Weather.Rain, function(v)
-    ns.Weather.SetRain(v)
-    W.Refresh()
-  end, MW), "Follow the Game's Rain", "In Auto mode, lets rain fall over your UI and run down the screen glass while it rains in the game and you are outdoors.")
-  local status = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  status:SetPoint("TOPLEFT", 0, -306); status:SetWidth(MW); status:SetJustifyH("LEFT"); status:SetTextColor(0.75, 0.85, 0.95)
+  W.Header(page, "Weather", 0, 0, MW)
+  local note = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  note:SetPoint("TOPLEFT", 0, -28); note:SetWidth(MW); note:SetJustifyH("LEFT"); note:SetWordWrap(true)
+  note:SetTextColor(0.75, 0.75, 0.75)
+  local open = W.Button(page, "Open Grand Weather UI", 0, -70, 200, function() GrandWeatherUI.Open() end)
   W.OnRefresh(function()
-    local eff = ns.Weather.ActiveEffect()
-    if ns.Weather.IsCombatPaused() then
-      status:SetText(format(L["Active now: %s"], L["Paused in combat"]))
-    else
-      status:SetText(format(L["Active now: %s"], L[WEATHER_ACTIVE_NAMES[eff] or WEATHER_ACTIVE_NAMES.none]))
-    end
+    local there = type(GrandWeatherUI) == "table"
+    note:SetText(there and L["Snow, rain and ashes have their own addon now, Grand Weather UI."]
+      or L["Snow, rain and ashes are now a separate addon, Grand Weather UI. Install it to use them; your weather settings carry over."])
+    open:SetShown(there); open:SetEnabled(there)
   end)
 end
 
@@ -543,7 +494,7 @@ local function Build()
   W.Tip(undo, "Undo Changes", "Goes back to the theme as it was last saved.", "ANCHOR_TOP")
   W.Tip(W.Button(f, "Setup", MX + 292, y, 108, function()
     if ns.Install and ns.Install.Open then ns.Install.Open() end
-  end), "Setup", "Opens the setup wizard for themes, options, and ambient weather.", "ANCHOR_TOP")
+  end), "Setup", "Opens the setup wizard for themes and options.", "ANCHOR_TOP")
   W.Tip(W.Check(f, "Live Preview In The Game", RX, y - 2, function() return ns.db.live end, function(v)
     ns.db.live = v
     Draft.Notify()
@@ -627,78 +578,6 @@ function ns.RegisterCreatorSettings()
       set = function(v) EnsureDraftLoaded(); Draft.SetRadarScanlines(v); W.Refresh() end,
       combatSafe = true,
       keywords = "radar overlay scanlines map",
-    },
-    {
-      id = "creator.weatherPauseCombat",
-      label = L["Weather: Pause in Combat"],
-      get = ns.Weather.PauseCombat,
-      set = function(v) ns.Weather.SetPauseCombat(v); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather combat pause snow cinders",
-    },
-    {
-      id = "creator.weatherIncludeGameUI",
-      label = L["Weather: Include Game & Other UI"],
-      get = ns.Weather.IncludeGameUI,
-      set = function(v) ns.Weather.SetIncludeGameUI(v); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather game ui chat action bars quest tracker minimap unit frames bags windows snow",
-    },
-    {
-      id = "creator.weatherTowns",
-      label = L["Weather: Snow in Towns"],
-      get = ns.Weather.SnowInTowns,
-      set = function(v) ns.Weather.SetSnowInTowns(v); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather snow towns cities resting capital",
-    },
-    {
-      id = "creator.weatherDrops",
-      label = L["Weather: Screen-Glass Snowdrops"],
-      get = ns.Weather.ScreenDrops,
-      set = function(v) ns.Weather.SetScreenDrops(v); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather snow drops droplets glass melt drip",
-    },
-    {
-      id = "creator.weatherFrost",
-      label = L["Weather: UI Frost & Rime"],
-      get = ns.Weather.FrostEffects,
-      set = function(v) ns.Weather.SetFrostEffects(v); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather frost rime ice icicles cold wind corners snow",
-    },
-    {
-      id = "creator.weatherRain",
-      label = L["Weather: Follow the Game's Rain"],
-      get = ns.Weather.Rain,
-      set = function(v) ns.Weather.SetRain(v); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather rain raining storm wet drops splash auto",
-    },
-    {
-      id = "creator.weatherForceRain",
-      label = L["Weather: Toggle Rain"],
-      get = function() return ns.Weather.Mode() == "rain" end,
-      set = function(v) ns.Weather.SetMode(v and "rain" or "auto"); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather rain raining storm wet ambient",
-    },
-    {
-      id = "creator.weatherSnow",
-      label = L["Weather: Toggle Snow"],
-      get = function() return ns.Weather.Mode() == "snow" end,
-      set = function(v) ns.Weather.SetMode(v and "snow" or "auto"); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather snow snowfall winter ambient particles",
-    },
-    {
-      id = "creator.weatherCinders",
-      label = L["Weather: Toggle Ashes & Cinders"],
-      get = function() return ns.Weather.Mode() == "cinders" end,
-      set = function(v) ns.Weather.SetMode(v and "cinders" or "auto"); W.Refresh() end,
-      combatSafe = true,
-      keywords = "weather ash ashes cinders embers fire volcanic ambient",
     },
   })
 end

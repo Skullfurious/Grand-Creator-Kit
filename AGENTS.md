@@ -5,15 +5,13 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
-- Latest: `Weather.lua` finds elements by what is on screen (`SC`), confirmed in game. Each bank fills up to its own outline (`HILL`, limits in `cap.lim`) that wanders with the wind; `BL` blows powder off crests; `FR` cuts frost to panels, portraits and action icons (`media\weather_frost.tga`, `weather_soot.tga`); everything takes the element's alpha. Drops on the glass are in `GL`, their settings in `GL.MELT`. Checked offline only: hills, blowing snow, frost placement, drops.
-- Rain and the game's weather are built and checked offline only. `WX` in `Weather.lua` reads `C_Weather.GetCurrentWeather()` and `WEATHER_CHANGED`; the call, its type numbers (`WX.TYPES`, inferred) and the scale of its strength are not yet confirmed in the client. `WX.Wanted` decides between mode, game weather and zone; `R` draws the rain; `clearing` is the effect while rain or reported snow fades out. `EB` draws the embers on ash.
-- The edge sheets and the snow ball were drawn by a script kept outside this repository; the drop sheets come from the maintainer's rain-on-glass tool.
+- Weather moved to its own addon, `GrandWeatherUI` (Unreleased). The Weather tab only opens it or says where it went. Checked offline only, like the two-page setup wizard.
 - **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
 
-- Commands: `/gcre`, `/grandcreator`, `/gck`, `/gcreate` (append `setup` to open the setup wizard; plus shared `/gdebug` / `/gdebug creator` / `/gdebug weather`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`, `installed`). Licence: GPL-3.0-or-later.
+- Commands: `/gcre`, `/grandcreator`, `/gck`, `/gcreate` (append `setup` to open the setup wizard; plus shared `/gdebug` / `/gdebug creator`). Saved variables: `GrandCreatorKitDB` (`themes`, `copied`, `live`, `language`, `weather`, `installed`). `weather` is from versions up to 0.1.1: never written or deleted, because Grand Weather UI copies it once. Licence: GPL-3.0-or-later.
 - Version: `## Version` in the TOC and `ns.version` in `Core.lua`.
 - Globals: `GrandCreatorKit` (`Themes()`, `Register(client)`, `Open(id)`) and `GrandCreatorKit_Click` for the addon list.
 
@@ -23,9 +21,8 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 |---|---|
 | `ThemeKit.lua` | Copy; change only the master in `..\theme-kit`. Theme format, built-in themes, reading saved themes, drawing colors, the link to this addon |
 | `Core.lua` | Saved themes, running addons, checks on values, theme codes |
-| `Weather.lua` | Ambient snow, rain and ashes/cinders by zone and game weather: particle engine with bounding-box accumulation and shake-off |
 | `Draft.lua` | The theme being edited, and live preview |
-| `Widgets.lua`, `Preview.lua`, `Window.lua`, `Install.lua` | Controls, the picture, the window, and the 3-page first-run setup wizard |
+| `Widgets.lua`, `Preview.lua`, `Window.lua`, `Install.lua` | Controls, the picture, the window, and the 2-page first-run setup wizard |
 
 - The other addons load after this one (`OptionalDeps`), call `Kit.Connect`, and must work without it: a picked theme is copied into their own settings (`themeCache`; the compass stores every value).
 - Settings shared by several addons are general colors. Settings of one addon go into `compass` or `radar` and hold only what differs.
