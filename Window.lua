@@ -533,7 +533,7 @@ local function Build()
   W.Tip(undo, "Undo Changes", "Goes back to the theme as it was last saved.", "ANCHOR_TOP")
   W.Tip(W.Button(f, "Setup", MX + 292, y, 108, function()
     if ns.Install and ns.Install.Open then ns.Install.Open() end
-  end), "Setup", "Opens the 2-page starter theme and ambient weather setup wizard.", "ANCHOR_TOP")
+  end), "Setup", "Opens the setup wizard for themes, options, and ambient weather.", "ANCHOR_TOP")
   W.Tip(W.Check(f, "Live Preview In The Game", RX, y - 2, function() return ns.db.live end, function(v)
     ns.db.live = v
     Draft.Notify()

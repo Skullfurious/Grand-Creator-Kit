@@ -5,7 +5,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 ## Status
 
 - `v0.1.1` tagged and published (GitHub Release + CurseForge project `1917629`). An `Unreleased` section is open in `CHANGELOG.txt`.
-- Latest: added `/gck` and `/gcreate` slash command aliases alongside `/gcre` and `/grandcreator` (`SLASH_GRANDCREATORKIT1..4`); previously upgraded `Weather.lua` to use WoW Forever 16001 HUD Edit Mode bounding boxes (`EditModeManagerFrame.registeredSystemFrames`, paused while Edit Mode is open, with chat-above-tabs/Selection alignment, trimmed action bars, native Damage Meter, live-gated unit/group/cast frames, strict ghost/Radar exclusion, and Grand-box deduplication), added zero-hook click-to-shake on any active UI element (`IsMouseButtonDown` + `GetCursorPosition` with 0.15s per-box cooldown), and added smooth walking/turning snow brush-off on `"compass.bar"` with zero frame vibration.
+- Latest: redesigned `Install.lua` into a 3-page setup wizard (`560×490`, unnamed frame, zero new globals) matching the other Grand installers with Welcome cards + reload-free Language selector (Page 1), `<` / `>` theme selector with name/count box, 5-color strip, clickable swatches across all `ThemeKit.Ids()` built-in and saved themes, and `Match All Grand Addons` / `Grand Minimap Button` / `Live Preview In The Game` checkboxes (Page 2), and Ambient Weather presets + `Snow in Towns` / `Screen-Glass Snowdrops` / `Include Game & Other UI` / `Pause in Combat` toggles (Page 3), plus Skip revert; previously added `/gck` and `/gcreate` slash command aliases (`SLASH_GRANDCREATORKIT1..4`) and upgraded `Weather.lua` to use WoW Forever 16001 HUD Edit Mode bounding boxes (`EditModeManagerFrame.registeredSystemFrames`), click-to-shake, and smooth walking brush-off on `"compass.bar"`.
 - **Next:** dynamic metallic floral flourishes and decorative border system (see `NEXT_STEPS.md`).
 - Backlog: `NEXT_STEPS.md`.
 
@@ -23,7 +23,7 @@ The theme maker of the Grand addons for World of Warcraft Forever (Interface 160
 | `Core.lua` | Saved themes, running addons, checks on values, theme codes |
 | `Weather.lua` | Zone-aware ambient snow and ashes/cinders particle engine with bounding-box accumulation and shake-off |
 | `Draft.lua` | The theme being edited, and live preview |
-| `Widgets.lua`, `Preview.lua`, `Window.lua`, `Install.lua` | Controls, the picture, the window, and the 2-page first-run setup wizard |
+| `Widgets.lua`, `Preview.lua`, `Window.lua`, `Install.lua` | Controls, the picture, the window, and the 3-page first-run setup wizard |
 
 - The other addons load after this one (`OptionalDeps`), call `Kit.Connect`, and must work without it: a picked theme is copied into their own settings (`themeCache`; the compass stores every value).
 - Settings shared by several addons are general colors. Settings of one addon go into `compass` or `radar` and hold only what differs.
