@@ -1,88 +1,59 @@
 # Grand Creator Kit
 
-**The theme studio for the Grand addons on World of Warcraft Forever (`1.60.1 / 1.60.2`, Interface `16001`).**
+A theme editor for the Grand addons on World of Warcraft Forever (`1.60.1 / 1.60.2`, Interface `16001`). Every Grand addon already ships with the same 24 built-in themes and runs fine on its own; Grand Creator Kit is for when you want to build your own palettes, tweak visual effects, preview changes live in game, and share theme codes with friends.
 
-Grand Creator Kit makes themes for **Grand Compass HUD**, **Grand Navigator**, **Grand Notifier**, **Grand Radar**, and **Grand Spotlight**. Each of those addons ships with a theme picker and the same 24 built-in themes and works standalone if Grand Creator Kit is not installed or later removed.
+![Grand Creator Kit themes](docs/GrandCreatorKit.gif)
 
----
+## What You Can Customize
 
-## Highlights
+- **General look:** Set background, accent, text, north, and XP colors, font, background opacity, and flat text once and let every installed Grand addon pick them up.
+- **Scanlines and corner ornaments:** Turn on horizontal scanlines with your choice of opacity, pixel spacing, automatic or custom tint, downward scrolling, and scroll speed, plus optional corner ornaments.
+- **Per-addon tabs:** Fine-tune Grand Compass HUD size, layout, markers, icons, and bar colors, or adjust Grand Radar colors and its separate **Overlay Map Scanlines** toggle. Per-addon settings follow your general colors until you override them, and pressing **Auto** makes them follow again.
 
-- **One theme for every addon** — Set background, accent, text, north, and XP colors, font, background opacity, and flat text once. Each installed Grand addon maps those colors to its own interface.
-- **General Effects: Scanlines & Corner Ornaments** — Configure horizontal scanlines (enable/disable, opacity, pixel spacing, automatic or custom tint color), **Scroll Scanlines** with a **Scanline Speed** slider (2–60 px/s, default 8 px/s downward), and a **Corner Ornaments** toggle. All effect settings round-trip through exported theme codes while keeping legacy codes compatible.
-- **Compass and radar settings** — Size, layout, markers, icons, and experience colors of the compass bar, every color of the compass bar and radar, plus an independent **Overlay Map Scanlines** toggle on the Radar tab. Per-addon settings follow the general colors until overridden; **Auto** makes them follow again.
-- **Live preview** — Installed addons show changes while you edit and revert to their own themes when you close the window without applying. The built-in preview panel renders the compass bar, XP tooltip, alert card, and radar map (including scanlines, scrolling, corner ornaments, and overlay map scanlines), also for addons you do not have installed.
-- **Match All Grand Addons, Shared Hub & Spotlight Integration** — Shares **Match All Grand Addons** and the movable **Grand Minimap Button** hub across all seven Grand addons, and registers live boolean toggles (including `Scroll Scanlines`) in `GrandThemeLink.settings` for **Grand Spotlight** `[Setting]` search.
-- **Sharing** — Export a theme as one line of text and import codes sent by other players. Legacy theme codes from Grand Compass HUD import cleanly.
-- **Languages** — English, German (`deDE`), Spanish (`esES` / `esMX`), French (`frFR`), Korean (`koKR`), Brazilian Portuguese (`ptBR` / `ptPT`), Russian (`ruRU`), Simplified Chinese (`zhCN`), and Traditional Chinese (`zhTW`). Switches live without a reload.
+## Live Preview and Sharing
 
----
+Turn on **Live Preview In The Game** to watch your active addons update as you adjust sliders and pickers. If you close the window without applying, everything reverts cleanly. The built-in preview panel also shows the compass bar, XP tooltip, alert card, and radar map even for addons you do not have installed.
 
-## Installation & Access
+To share a theme, export it as a single line of text and paste it to another player. Older theme codes from Grand Compass HUD import cleanly too. (Fonts are left out of exported codes since another player may not have the same font installed.)
+
+## Existing Themes and Weather
+
+- Any themes you already saved in Grand Compass HUD are copied over automatically the first time both addons run, leaving the originals untouched.
+- If you disable or remove Grand Creator Kit later, your other Grand addons keep whatever theme and scanline/ornament settings they are currently using.
+- Ambient snow, rain, and fire/ash effects moved into their own standalone addon, [Grand Dynamic Interface Events](https://github.com/Skullfurious/Grand-Dynamic-Interface-Events), in version `0.1.2`. The Weather tab here now opens it directly.
+
+## Installation and Commands
 
 1. Copy `GrandCreatorKit` into `World of Warcraft\_forever_\Interface\AddOns\` and restart the game client.
-2. Enable **Grand Creator Kit** on the character select screen's AddOns list.
-3. Open it with `/gcre`, `/grandcreator`, `/gck`, or `/gcreate` (append `setup` to reopen the first-run setup wizard), from the shared **Grand Minimap Button**, from the Addon Compartment menu, or with the **Create Themes** button beside any Grand addon's theme picker.
-4. Run `/gdebug` for a concise status of every installed Grand addon (`/gdebug creator` for Creator Kit details).
+2. Enable **Grand Creator Kit** on the character select screen.
+3. Open the editor with `/gcre`, `/grandcreator`, `/gck`, or `/gcreate` (add `setup` to reopen the first-run wizard), via the shared **Grand Minimap Button**, from the Addon Compartment menu, or by clicking **Create Themes** beside any Grand addon's theme picker.
+4. Run `/gdebug` for a short status summary of all installed Grand addons (`/gdebug creator` for Creator Kit details).
 
-## Making a theme
+### Quick Workflow
 
-1. Pick a theme on the left and press **Copy**, or change a built-in theme and save it under a new name.
-2. Adjust colors, layout, and effects in the middle. Tick **Live Preview In The Game** to see changes on your addons.
-3. Press **Save**, then **Use** beside an addon, or **Use In All**.
+1. Pick a theme on the left and click **Copy**, or edit a built-in theme and save it under a new name.
+2. Tweak colors, layout, and effects in the middle panel.
+3. Click **Save**, then click **Use** next to an addon or **Use In All**.
 
----
+## Languages
 
-## What a Theme Holds
+Includes 9 languages: English, German (`deDE`), Spanish (`esES` / `esMX`), French (`frFR`), Korean (`koKR`), Brazilian Portuguese (`ptBR` / `ptPT`), Russian (`ruRU`), Simplified Chinese (`zhCN`), and Traditional Chinese (`zhTW`). Switches live without a `/reload`.
 
-| Page | Used by |
-|---|---|
-| General: colors, background opacity, font, flat text, scanlines (toggle, opacity, spacing, color, scroll, speed), corner ornaments | All five other Grand addons and Grand Creator Kit |
-| Compass Layout, Compass Colors | Grand Compass HUD |
-| Radar Colors, Overlay Map Scanlines | Grand Radar |
+## Other Grand Addons
 
-A page for an addon you do not have says so. Its settings are saved all the same, so a theme you share is complete.
+All seven addons work standalone and connect automatically when installed together:
 
----
+- [Grand Compass HUD](https://github.com/Skullfurious/Grand-Compass-HUD): rotating compass bar, built-in XP fill, party portrait arrows, and world markers.
+- [Grand Navigator](https://github.com/Skullfurious/Grand-Navigator): walkable navmesh routing and multi-leg trip planning.
+- [Grand Notifier](https://github.com/Skullfurious/GrandNotifier): combat, whisper, auction, mail, and group alerts with a swipeable tray.
+- [Grand Radar](https://github.com/Skullfurious/Grand-Radar): see-through vector map overlay.
+- [Grand Spotlight](https://github.com/Skullfurious/Grand-Spotlight): `Ctrl+Space` quick search for commands, settings, CVars, NPCs, and quests.
+- [Grand Dynamic Interface Events](https://github.com/Skullfurious/Grand-Dynamic-Interface-Events): snow, rain, and ashes over your interface.
 
-## Your Existing Themes
+## License
 
-- Themes saved in Grand Compass HUD are copied the first time both addons run. The originals stay where they are.
-- If you remove Grand Creator Kit, your addons keep the theme (and saved scanline/ornament effects) they are using.
-- Fonts are omitted from exported theme codes because they may not exist on another computer.
+GNU General Public License v3.0 or later. See `LICENSE` and `NOTICE.md`.
 
----
+Creator:
 
-## The Grand Addons Suite
-
-All seven standalone addons for WoW Forever share the 24 built-in themes, **Match All Grand Addons**, scanline/ornament styling, and the **Grand Minimap Button**:
-
-- **Grand Compass HUD** — Rotating compass bar with integrated XP fill, party portrait arrows, and world markers.
-- **Grand Creator Kit** — Theme studio (colors, scanlines, corner ornaments, live preview).
-- **Grand Navigator** — Navmesh pathfinding and multi-leg travel planning across Eastern Kingdoms, Kalimdor, and Zephras Isle.
-- **Grand Notifier** — Real-time combat, whisper, auction, mail, group, and character alerts with a swipeable tray and movable bell.
-- **Grand Radar** — Standalone see-through vector overlay map with walls, roads, solid objects, contours, and quest or service marks.
-- **Grand Spotlight** — Quick-search bar (`Ctrl+Space`) for slash commands, addon settings, live `[Setting]` and `[CVar]` toggles, and optional QuestieDB NPCs, quests, services, and places.
-- **Grand Dynamic Interface Events** — Optional snow, rain, ashes and cinders over the interface, by zone and by the weather in the game.
-
----
-
-## Architecture
-
-| File | Role |
-|---|---|
-| `ThemeKit.lua` | Shared with every Grand addon: built-in themes, scanline scroll driver, shared settings/weather registries, matching, minimap hub |
-| `Core.lua` | Saved themes, running addons, value validation, theme codes |
-| `Draft.lua` | The theme being edited and live preview |
-| `Widgets.lua` | UI controls |
-| `Preview.lua` | Built-in preview panel (compass bar, XP tooltip, alert card, radar map) |
-| `Window.lua` | Main window, slash commands (`/gcre`, `/grandcreator`, `/gck`, `/gcreate`), and options page |
-| `Locales/` | Language choice and translation files for all 9 languages |
-
----
-
-## Status
-
-Version `0.1.1`. Verified against an offline Lua harness with all seven addons loaded; in-game validation is ongoing.
-
-License: GPL-3.0-or-later.
+![Skullfurious](docs/Skullfurious-Idle.gif)
