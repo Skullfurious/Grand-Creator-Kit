@@ -5,7 +5,7 @@ local ADDON, ns = ...
 local L, Kit = ns.L, ns.ThemeKit
 local floor = math.floor
 
-ns.version = "0.1.1"
+ns.version = "0.1.2"
 ns.NAME = "Grand Creator Kit"
 
 -- The Grand addons, in the order they are shown. The names are the same in every language.

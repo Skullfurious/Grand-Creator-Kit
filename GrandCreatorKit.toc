@@ -11,7 +11,7 @@
 ## Notes-zhTW: 為所有 Grand 插件（Compass HUD、Navigator、Notifier、Radar、Spotlight、Weather UI）製作、編輯和分享主題。/gcre 開啟視窗。
 ## Author: skullfurious
 ## X-License: GPL-3.0-or-later
-## Version: 0.1.1
+## Version: 0.1.2
 ## X-Curse-Project-ID: 1917629
 ## SavedVariables: GrandCreatorKitDB
 ## IconTexture: Interface\Icons\INV_Misc_Gem_Variety_01

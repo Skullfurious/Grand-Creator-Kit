@@ -1,6 +1,6 @@
 Grand Creator Kit changelog
 
-Unreleased
+0.1.2 (2027-01-01)
 - Weather moved to a separate addon, Grand Dynamic Interface Events, with everything the Weather tab had. Install it to keep snow, rain and ashes; it takes over your weather settings the first time both addons run. The Weather tab here now only opens it, and the weather switches in Grand Spotlight and `/gdebug weather` belong to it.
 - Setup wizard (`/gcre setup` or the Setup button; opens once on the first run, outside combat): a welcome page with the language, and a page with all built-in and saved themes shown live on your addons, Match All Grand Addons, Grand Minimap Button and Live Preview In The Game. Skip tour undoes the previewed theme.
 - Grand Dynamic Interface Events is in the list of addons a theme can be used in.
